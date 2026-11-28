@@ -24,6 +24,12 @@ const STUDIOS_NAV = [
   { to: '/app/studios/library',    label: 'Library',          icon: 'film'   },
 ] as const;
 
+const PROJECT_SCOPED_STUDIOS = new Set([
+  '/app/studios/script',
+  '/app/studios/references',
+  '/app/studios/video',
+]);
+
 type NavDestination = { to: string; label: string; icon: string; end?: boolean };
 
 /* ─── Accessible Hover Tooltip (Active only in collapsed rail) ────────────── */
@@ -78,9 +84,24 @@ export default function AppShell() {
     localStorage.setItem('framora.nav', collapsed ? 'collapsed' : 'open');
   }, [collapsed]);
 
+  const lastRecentSyncRef = useRef(0);
+
   /* Close mobile drawer and refresh project state on navigation */
   useEffect(() => {
     setMobileOpen(false);
+    const nowMs = Date.now();
+    // Skip redundant initial-mount / StrictMode duplicate reloads within 300ms.
+    if (lastRecentSyncRef.current === 0 || nowMs - lastRecentSyncRef.current < 300) {
+      lastRecentSyncRef.current = nowMs;
+      return;
+    }
+    const targetProject = params.get('project') ?? routeProjectId ?? '';
+    const missingProject = Boolean(targetProject && recent.data?.projects && !recent.data.projects.some(p => p.id === targetProject));
+    const onProjectsList = location.pathname === '/app/studios/projects';
+    if (!missingProject && !onProjectsList && nowMs - lastRecentSyncRef.current < 5000) {
+      return;
+    }
+    lastRecentSyncRef.current = nowMs;
     void recent.reload(true);
   }, [location.pathname, location.search]);
 
@@ -116,6 +137,10 @@ export default function AppShell() {
   const activeProjectId = params.get('project') ?? routeProjectId ?? '';
   const activeProject = recent.data?.projects.find(p => p.id === activeProjectId);
   const projectList = recent.data?.projects ?? [];
+  const withActiveProject = (to: string) =>
+    activeProjectId && PROJECT_SCOPED_STUDIOS.has(to)
+      ? `${to}?project=${encodeURIComponent(activeProjectId)}`
+      : to;
 
   /* Auto-expand sidebar group for active project */
   useEffect(() => {
@@ -154,6 +179,7 @@ export default function AppShell() {
           to={item.to}
           end={item.end ?? false}
           onClick={onClick}
+          aria-current={isActive ? 'page' : undefined}
           aria-label={isCollapsed ? item.label : undefined}
           className={cx(
             'group relative flex h-9 items-center rounded-lg transition-colors duration-150',
@@ -223,7 +249,7 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-0.5">
               <IconButton
                 label="Search projects & chats"
-                onClick={() => navigate('/app/studios/projects')}
+                onClick={() => { onNav?.(); navigate('/app/studios/projects'); }}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
                 <Icon.search size={15} />
@@ -311,6 +337,8 @@ export default function AppShell() {
                 {projectList.slice(0, 10).map(project => {
                   const expanded = expandedProjects.includes(project.id);
                   const selected = activeProjectId === project.id;
+                  const chatSelected = selected && isChat;
+                  const workspaceSelected = location.pathname === `/app/studios/projects/${project.id}`;
                   return (
                     <div key={project.id}>
                       <button
@@ -340,10 +368,10 @@ export default function AppShell() {
                           <Link
                             to={`/app/chat?project=${encodeURIComponent(project.id)}`}
                             onClick={onNav}
-                            aria-current={selected ? 'page' : undefined}
+                            aria-current={chatSelected ? 'page' : undefined}
                             className={cx(
                               'flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] transition-colors',
-                              selected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
+                              chatSelected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
                             )}
                           >
                             <Icon.sparkles size={11} className="shrink-0" />
@@ -352,7 +380,11 @@ export default function AppShell() {
                           <Link
                             to={`/app/studios/projects/${project.id}`}
                             onClick={onNav}
-                            className="flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
+                            aria-current={workspaceSelected ? 'page' : undefined}
+                            className={cx(
+                              'flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] transition-colors',
+                              workspaceSelected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
+                            )}
                           >
                             <Icon.layers size={11} className="shrink-0" />
                             <span className="truncate">Workspace</span>
@@ -409,7 +441,7 @@ export default function AppShell() {
                 return (
                   <NavItem
                     key={item.to}
-                    item={item}
+                    item={{ ...item, to: withActiveProject(item.to) }}
                     isActive={isActive}
                     isCollapsed={isCol}
                     onClick={onNav}
@@ -431,7 +463,7 @@ export default function AppShell() {
                   return (
                     <NavItem
                       key={item.to}
-                      item={item}
+                      item={{ ...item, to: withActiveProject(item.to) }}
                       isActive={isActive}
                       isCollapsed={isCol}
                       onClick={onNav}
@@ -506,6 +538,7 @@ export default function AppShell() {
   const pageTitle =
     location.pathname.includes('/admin') ? 'Admin Console'
     : location.pathname.includes('/settings') ? 'Settings'
+    : location.pathname.includes('/dashboard') ? 'Dashboard'
     : location.pathname.includes('/projects') ? 'Projects'
     : location.pathname.includes('/templates') ? 'Templates'
     : location.pathname.includes('/script') ? 'Script Studio'
@@ -515,6 +548,18 @@ export default function AppShell() {
     : location.pathname.includes('/library') ? 'Library'
     : location.pathname.includes('/queue') ? 'Render Queue'
     : 'FRAMORA';
+
+  const mobileMenuButton = (
+    <button
+      type="button"
+      aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
+      aria-expanded={mobileOpen}
+      onClick={() => setMobileOpen(v => !v)}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink lg:hidden"
+    >
+      <Icon.menu size={16} />
+    </button>
+  );
 
   /* ─── Render ─────────────────────────────────────────────────────────────── */
   return (
@@ -532,19 +577,6 @@ export default function AppShell() {
           <Sidebar />
         </div>
       </aside>
-
-      {/* ── Mobile: Hamburger header button on small viewports ──────────────── */}
-      <div className="flex shrink-0 items-center border-r border-line/60 bg-sidebar px-1 lg:hidden">
-        <button
-          type="button"
-          aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
-          aria-expanded={mobileOpen}
-          onClick={() => setMobileOpen(v => !v)}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
-        >
-          <Icon.menu size={18} />
-        </button>
-      </div>
 
       {/* ── Mobile: Drawer overlay ───────────────────────────────────────────── */}
       {mobileOpen && (
@@ -567,6 +599,7 @@ export default function AppShell() {
         {isChat && (
           <header className="z-30 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/60 bg-bg px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
+              {mobileMenuButton}
               <span
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accentsoft text-accent"
                 aria-hidden="true"
@@ -595,7 +628,7 @@ export default function AppShell() {
                 </Link>
               )}
               <Link
-                to="/app/studios/video"
+                to={withActiveProject('/app/studios/video')}
                 className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                 title="Video Studio"
               >
@@ -616,7 +649,10 @@ export default function AppShell() {
         {/* Non-chat Header */}
         {!isChat && (
           <header className="z-30 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/60 bg-bg px-4 sm:px-6">
-            <h1 className="truncate text-[14px] font-semibold text-ink">{pageTitle}</h1>
+            <div className="flex min-w-0 items-center gap-3">
+              {mobileMenuButton}
+              <h1 className="truncate text-[14px] font-semibold text-ink">{pageTitle}</h1>
+            </div>
             <Link
               to="/app/chat"
               className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"

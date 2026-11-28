@@ -24,7 +24,7 @@ type Profile = {
 };
 
 export default function ReferenceStudio() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const projectId = params.get('project');
   const preselectedAsset = params.get('asset');
   const { push } = useToast();
@@ -44,8 +44,16 @@ export default function ReferenceStudio() {
   const [deleteTarget, setDeleteTarget] = useState<Profile | null>(null);
 
   useEffect(() => {
-    if (!project && projects.data?.projects.length) setProject(projectId ?? projects.data.projects[0].id);
-  }, [projects.data, project, projectId]);
+    if (projectId && projectId !== project) {
+      setProject(projectId);
+      setSelectedAsset(preselectedAsset);
+      setAnalysis(null);
+    } else if (!project && projects.data?.projects.length) {
+      const nextProject = projectId ?? projects.data.projects[0].id;
+      setProject(nextProject);
+      if (!projectId) setParams({ project: nextProject }, { replace: true });
+    }
+  }, [projects.data, project, projectId, preselectedAsset, setParams]);
 
   const loadAssets = async () => {
     if (!project) return;
@@ -103,7 +111,7 @@ export default function ReferenceStudio() {
         description="Measure palette, contrast, motion and cut rhythm from references you own — then edit every attribute yourself."
         actions={
           <div className="w-[200px]">
-            <Select value={project} onChange={(e) => { setProject(e.target.value); setSelectedAsset(null); setAnalysis(null); }}>
+            <Select value={project} onChange={(e) => { setProject(e.target.value); setParams({ project: e.target.value }); setSelectedAsset(null); setAnalysis(null); }}>
               {(projects.data?.projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </div>

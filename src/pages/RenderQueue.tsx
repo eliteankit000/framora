@@ -50,7 +50,7 @@ export default function RenderQueue() {
           </div>
 
           {list.loading ? <Skeleton className="h-64" /> : !jobs.length ? (
-            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<Link to="/app/video"><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<Link to="/app/studios/video"><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Project', 'Status', 'Progress', 'Created', '']}>
@@ -112,7 +112,7 @@ export default function RenderQueue() {
                   {['failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" onClick={() => act(job.data.job.id, 'retry')}>Retry</Button>}
                   {!['completed', 'failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" variant="danger" onClick={() => act(job.data.job.id, 'cancel')}>Cancel</Button>}
                   {job.data.output && <DownloadLink jobId={job.data.job.id} size={job.data.output.size} />}
-                  <Link to={`/app/video?project=${job.data.project.id}&job=${job.data.job.id}`}><Button size="sm" variant="ghost">Open in studio</Button></Link>
+                  <Link to={`/app/studios/video?project=${job.data.project.id}&job=${job.data.job.id}`}><Button size="sm" variant="ghost">Open in studio</Button></Link>
                 </div>
 
                 {job.data.job.status === 'awaiting_review' && (

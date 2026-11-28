@@ -33,7 +33,7 @@ export default function VideoStudio() {
   const [storyboardKey, setStoryboardKey] = useState(0);
 
   useEffect(() => {
-    if (!projectId && projects.data?.projects.length) setParams({ project: projects.data.projects[0].id });
+    if (!projectId && projects.data?.projects.length) setParams({ project: projects.data.projects[0].id }, { replace: true });
   }, [projects.data, projectId, setParams]);
 
   useEffect(() => {
@@ -126,13 +126,13 @@ export default function VideoStudio() {
 
   if (projects.loading) return <Skeleton className="h-96" />;
   if (!projects.data?.projects.length) {
-    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<Link to="/app/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>} /></Card>;
+    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<Link to="/app/studios/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>} /></Card>;
   }
 
   return (
     <div>
       <PageHeader
-        breadcrumbs={[{ label: 'Projects', href: '/app/projects' }, ...(detail.data?.project ? [{ label: detail.data.project.name, href: `/app/projects/${projectId}` }] : []), { label: 'Video Studio' }]}
+        breadcrumbs={[{ label: 'Projects', href: '/app/studios/projects' }, ...(detail.data?.project ? [{ label: detail.data.project.name, href: `/app/studios/projects/${projectId}` }] : []), { label: 'Video Studio' }]}
         title="Video Studio"
         description="Cloud rendering is not configured. Local rendering is disabled, so production requests are paused until a cloud worker is implemented."
         actions={
@@ -249,7 +249,7 @@ export default function VideoStudio() {
                         <div className="mt-2"><QACheckList checks={selectedStyle.qa_report.checks} /></div>
                       </details>
                     )}
-                    <Link to="/app/library" className="mt-3 inline-flex items-center gap-1 text-[12px] text-accent hover:underline">Browse all styles <Icon.arrowRight size={12} /></Link>
+                    <Link to="/app/studios/library" className="mt-3 inline-flex items-center gap-1 text-[12px] text-accent hover:underline">Browse all styles <Icon.arrowRight size={12} /></Link>
                   </div>
                 </div>
               )}

@@ -58,7 +58,7 @@ export default function ProjectWorkspace() {
   if (error || !project) {
     return (
       <Card>
-        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<Link to="/app/projects"><Button>Back to projects</Button></Link>} />
+        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<Link to="/app/studios/projects"><Button>Back to projects</Button></Link>} />
       </Card>
     );
   }
@@ -69,7 +69,7 @@ export default function ProjectWorkspace() {
   return (
     <div>
       <PageHeader
-        breadcrumbs={[{ label: 'Projects', href: '/app/projects' }, { label: project.name }]}
+        breadcrumbs={[{ label: 'Projects', href: '/app/studios/projects' }, { label: project.name }]}
         title={project.name}
         description={project.description || 'No description'}
         actions={
@@ -78,12 +78,12 @@ export default function ProjectWorkspace() {
               trigger={<Button icon={<Icon.more size={15} />}>Manage</Button>}
               items={[
                 { label: 'Edit details', icon: <Icon.pen size={14} />, onClick: openEdit },
-                { label: 'Duplicate project', icon: <Icon.copy size={14} />, onClick: async () => { const r = await api.post<{ project: any }>(`/api/projects/${projectId}/duplicate`); push({ title: 'Duplicated', description: r.project.name, tone: 'success' }); navigate(`/app/projects/${r.project.id}`); } },
+                { label: 'Duplicate project', icon: <Icon.copy size={14} />, onClick: async () => { const r = await api.post<{ project: any }>(`/api/projects/${projectId}/duplicate`); push({ title: 'Duplicated', description: r.project.name, tone: 'success' }); navigate(`/app/studios/projects/${r.project.id}`); } },
                 { label: project.status === 'archived' ? 'Restore' : 'Archive', icon: <Icon.layers size={14} />, onClick: async () => { await api.patch(`/api/projects/${projectId}`, { status: project.status === 'archived' ? 'active' : 'archived' }); push({ title: 'Project updated', tone: 'success' }); await reload(true); } },
                 { label: 'Delete project', icon: <Icon.trash size={14} />, danger: true, onClick: () => setDeleteOpen(true) },
               ]}
             />
-            <Link to={`/app/script?project=${projectId}`}><Button variant="primary" icon={<Icon.pen size={14} />}>Script Studio</Button></Link>
+            <Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" icon={<Icon.pen size={14} />}>Script Studio</Button></Link>
           </>
         }
       />
@@ -122,11 +122,11 @@ export default function ProjectWorkspace() {
               <h3 className="text-[13.5px] font-semibold">Pipeline status</h3>
               <div className="mt-3 space-y-2.5">
                 {[
-                  { label: 'Script saved', done: Boolean(latestScript), detail: latestScript ? `${latestScript.actual_count} words · score ${latestScript.score ?? '—'}` : 'No script yet', to: `/app/script?project=${projectId}` },
-                  { label: 'Voiceover & references', done: data!.assets.length > 0, detail: `${data!.assets.length} asset(s) uploaded`, to: `/app/references?project=${projectId}` },
-                  { label: 'Private reference profile', done: Boolean(data!.videoProject?.reference_profile_id || data!.profiles.length), detail: `${data!.profiles.length} profile(s) on this account`, to: '/app/references' },
-                  { label: 'Published style selected', done: Boolean(data!.videoProject?.style_id), detail: data!.videoProject?.style_id ? 'Style attached' : 'Not selected', to: `/app/video?project=${projectId}` },
-                  { label: 'Render completed', done: latestJob?.status === 'completed', detail: latestJob ? `Last job: ${latestJob.status}` : 'No render yet', to: '/app/queue' },
+                  { label: 'Script saved', done: Boolean(latestScript), detail: latestScript ? `${latestScript.actual_count} words · score ${latestScript.score ?? '—'}` : 'No script yet', to: `/app/studios/script?project=${projectId}` },
+                  { label: 'Voiceover & references', done: data!.assets.length > 0, detail: `${data!.assets.length} asset(s) uploaded`, to: `/app/studios/references?project=${projectId}` },
+                  { label: 'Private reference profile', done: Boolean(data!.videoProject?.reference_profile_id || data!.profiles.length), detail: `${data!.profiles.length} profile(s) on this account`, to: `/app/studios/references?project=${projectId}` },
+                  { label: 'Published style selected', done: Boolean(data!.videoProject?.style_id), detail: data!.videoProject?.style_id ? 'Style attached' : 'Not selected', to: `/app/studios/video?project=${projectId}` },
+                  { label: 'Render completed', done: latestJob?.status === 'completed', detail: latestJob ? `Last job: ${latestJob.status}` : 'No render yet', to: '/app/studios/queue' },
                 ].map((s) => (
                   <Link key={s.label} to={s.to} className="flex items-center gap-2.5 rounded-md border border-line bg-bg px-2.5 py-2 transition-colors hover:bg-hover/60">
                     <span className={cx('flex h-5 w-5 items-center justify-center rounded-full border', s.done ? 'border-success/30 bg-successsoft text-success' : 'border-line bg-surface text-muted')}>
@@ -158,7 +158,7 @@ export default function ProjectWorkspace() {
                   </span>
                   {latestScript.count_pass ? <Badge tone="success">exact</Badge> : <Badge tone="danger">off target</Badge>}
                 </div>
-                <Link to={`/app/script?project=${projectId}&script=${latestScript.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">
+                <Link to={`/app/studios/script?project=${projectId}&script=${latestScript.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">
                   Open in Script Studio <Icon.arrowRight size={12} />
                 </Link>
               </Card>
@@ -191,7 +191,7 @@ export default function ProjectWorkspace() {
                   <JobStateBadge status={latestJob.status} />
                 </div>
                 <div className="mt-2.5"><JobProgress status={latestJob.status} progress={latestJob.progress} /></div>
-                <Link to={`/app/queue?job=${latestJob.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">Open job <Icon.arrowRight size={12} /></Link>
+                <Link to={`/app/studios/queue?job=${latestJob.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">Open job <Icon.arrowRight size={12} /></Link>
               </Card>
             )}
           </div>
@@ -202,7 +202,7 @@ export default function ProjectWorkspace() {
         <div>
           {!data!.scripts.length ? (
             <Card>
-              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<Link to={`/app/script?project=${projectId}`}><Button variant="primary" size="sm">Open Script Studio</Button></Link>} />
+              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" size="sm">Open Script Studio</Button></Link>} />
             </Card>
           ) : (
             <div className="space-y-2">
@@ -217,7 +217,7 @@ export default function ProjectWorkspace() {
                     <p className="mt-1 text-[11.5px] text-muted">{s.actual_count} / {s.target_count} {s.target_type} · {timeAgo(s.created_at)}</p>
                   </div>
                   {s.score != null && <ScoreRing score={s.score} size={38} />}
-                  <Link to={`/app/script?project=${projectId}&script=${s.id}`}><Button size="sm">Open</Button></Link>
+                  <Link to={`/app/studios/script?project=${projectId}&script=${s.id}`}><Button size="sm">Open</Button></Link>
                 </Card>
               ))}
             </div>
@@ -230,7 +230,7 @@ export default function ProjectWorkspace() {
       {tab === 'renders' && (
         <div>
           {!data!.jobs.length ? (
-            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<Link to={`/app/video?project=${projectId}`}><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<Link to={`/app/studios/video?project=${projectId}`}><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Job', 'Status', 'Progress', 'Attempts', 'Created', '']}>
@@ -241,7 +241,7 @@ export default function ProjectWorkspace() {
                     <Td className="w-[160px]"><JobProgress status={j.status} progress={j.progress} /></Td>
                     <Td>{j.attempts}</Td>
                     <Td className="whitespace-nowrap text-muted">{timeAgo(j.created_at)}</Td>
-                    <Td><Link to={`/app/queue?job=${j.id}`}><Button size="sm">Open</Button></Link></Td>
+                    <Td><Link to={`/app/studios/queue?job=${j.id}`}><Button size="sm">Open</Button></Link></Td>
                   </Tr>
                 ))}
               </Table>
@@ -276,7 +276,7 @@ export default function ProjectWorkspace() {
           try {
             await api.del(`/api/projects/${projectId}`);
             push({ title: 'Project deleted', tone: 'success' });
-            navigate('/app/projects');
+            navigate('/app/studios/projects');
           } catch (err: any) {
             push({ title: 'Delete failed', description: err.message, tone: 'error' });
           }
@@ -371,7 +371,7 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
                   </div>
                 </div>
                 {a.kind !== 'voiceover' && (
-                  <Link to={`/app/references?asset=${a.id}&project=${projectId}`}><Button size="sm" icon={<Icon.sparkles size={12} />}>Analyse</Button></Link>
+                  <Link to={`/app/studios/references?asset=${a.id}&project=${projectId}`}><Button size="sm" icon={<Icon.sparkles size={12} />}>Analyse</Button></Link>
                 )}
                 <a href={`/api/assets/${a.id}/file`} target="_blank" rel="noreferrer"><IconButton label="Open file"><Icon.external size={14} /></IconButton></a>
                 <IconButton label="Delete asset" onClick={() => remove(a.id)}><Icon.trash size={14} /></IconButton>

@@ -33,7 +33,7 @@ export default function Dashboard() {
         actions={
           <>
             <Button icon={<Icon.refresh size={14} />} onClick={() => void reload(true)}>Refresh</Button>
-            <Link to="/app/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>New project</Button></Link>
+            <Link to="/app/studios/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>New project</Button></Link>
           </>
         }
       />
@@ -58,7 +58,7 @@ export default function Dashboard() {
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
               {activeJobs.length} render{activeJobs.length > 1 ? 's' : ''} in flight
             </span>
-            <Link to="/app/queue" className="text-[12.5px] text-accent hover:underline">Open queue</Link>
+            <Link to="/app/studios/queue" className="text-[12.5px] text-accent hover:underline">Open queue</Link>
           </div>
           <div className="mt-2.5 space-y-2">
             {activeJobs.slice(0, 2).map((j) => (
@@ -78,7 +78,7 @@ export default function Dashboard() {
         <div>
           <SectionHeader
             title="Recent projects"
-            action={<Link to="/app/projects" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">All projects <Icon.chevronRight size={13} /></Link>}
+            action={<Link to="/app/studios/projects" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">All projects <Icon.chevronRight size={13} /></Link>}
           />
           {loading ? <ListSkeleton rows={3} /> : !data?.projects.length ? (
             <Card>
@@ -86,13 +86,13 @@ export default function Dashboard() {
                 icon={<Icon.folder size={18} />}
                 title="No projects yet"
                 description="A project holds your script versions, voiceover, references, style choice and render history."
-                action={<Link to="/app/projects"><Button variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</Button></Link>}
+                action={<Link to="/app/studios/projects"><Button variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</Button></Link>}
               />
             </Card>
           ) : (
             <div className="space-y-2">
               {data.projects.map((p) => (
-                <Card key={p.id} className="group cursor-pointer p-3.5 transition-colors hover:border-[#dcd8d0]" onClick={() => navigate(`/app/projects/${p.id}`)}>
+                <Card key={p.id} className="group cursor-pointer p-3.5 transition-colors hover:border-[#dcd8d0]" onClick={() => navigate(`/app/studios/projects/${p.id}`)}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -118,7 +118,7 @@ export default function Dashboard() {
           <div className="mt-6">
             <SectionHeader
               title="Recent scripts"
-              action={<Link to="/app/script" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Script Studio <Icon.chevronRight size={13} /></Link>}
+              action={<Link to="/app/studios/script" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Script Studio <Icon.chevronRight size={13} /></Link>}
             />
             {loading ? <Skeleton className="h-32" /> : !data?.scripts.length ? (
               <Card><EmptyState icon={<Icon.pen size={18} />} title="No scripts yet" description="Generate a script and it will be counted, scored and versioned here." /></Card>
@@ -126,7 +126,7 @@ export default function Dashboard() {
               <Card className="overflow-hidden">
                 <Table head={['Title', 'Length', 'Score', 'Updated']}>
                   {data.scripts.map((s) => (
-                    <Tr key={s.id} onClick={() => navigate(`/app/projects/${s.project_id}?tab=script&script=${s.id}`)}>
+                    <Tr key={s.id} onClick={() => navigate(`/app/studios/projects/${s.project_id}?tab=script&script=${s.id}`)}>
                       <Td className="max-w-[220px]"><span className="block truncate font-medium">{s.title}</span></Td>
                       <Td>
                         <span className={cx('font-mono text-[12px]', s.count_pass ? 'text-success' : 'text-muted')}>
@@ -145,15 +145,15 @@ export default function Dashboard() {
         </div>
 
         <div>
-          <SectionHeader title="Render activity" action={<Link to="/app/queue" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Queue <Icon.chevronRight size={13} /></Link>} />
+          <SectionHeader title="Render activity" action={<Link to="/app/studios/queue" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Queue <Icon.chevronRight size={13} /></Link>} />
           {loading ? <ListSkeleton rows={3} /> : !data?.jobs.length ? (
             <Card>
-              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<Link to="/app/video"><Button size="sm">Open Video Studio</Button></Link>} />
+              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<Link to="/app/studios/video"><Button size="sm">Open Video Studio</Button></Link>} />
             </Card>
           ) : (
             <Card className="divide-y divide-line">
               {data.jobs.map((j) => (
-                <button key={j.id} onClick={() => navigate(`/app/queue?job=${j.id}`)} className="block w-full p-3 text-left transition-colors hover:bg-hover/50">
+                <button key={j.id} onClick={() => navigate(`/app/studios/queue?job=${j.id}`)} className="block w-full p-3 text-left transition-colors hover:bg-hover/50">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-[12.5px] font-medium">{j.project_name}</span>
                     <JobStateBadge status={j.status} />
@@ -195,10 +195,10 @@ export default function Dashboard() {
             <SectionHeader title="Jump back in" />
             <div className="grid gap-2">
               {[
-                { to: '/app/script', label: 'Generate a script', icon: 'pen' as const, hint: 'Exact length + score' },
-                { to: '/app/dna', label: 'Analyse a transcript', icon: 'dna' as const, hint: 'Evidence ledger' },
-                { to: '/app/references', label: 'Build a reference profile', icon: 'image' as const, hint: 'Measured from your media' },
-                { to: '/app/library', label: 'Browse animation styles', icon: 'film' as const, hint: 'Verified previews only' },
+                { to: '/app/studios/script', label: 'Generate a script', icon: 'pen' as const, hint: 'Exact length + score' },
+                { to: '/app/studios/dna', label: 'Analyse a transcript', icon: 'dna' as const, hint: 'Evidence ledger' },
+                { to: '/app/studios/references', label: 'Build a reference profile', icon: 'image' as const, hint: 'Measured from your media' },
+                { to: '/app/studios/library', label: 'Browse animation styles', icon: 'film' as const, hint: 'Verified previews only' },
               ].map((a) => {
                 const Ico = Icon[a.icon];
                 return (

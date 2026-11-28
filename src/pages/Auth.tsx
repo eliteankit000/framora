@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+function resolvePostAuthTarget(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from;
+  if (typeof from !== 'string') return '/app/chat';
+  if (!from.startsWith('/') || from.startsWith('//')) return '/app/chat';
+  if (from === '/signin' || from === '/signup') return '/app/chat';
+  return from;
+}
 import { Logo } from '../components/logo';
 import { Alert, Button, Card, Field, Input, cx } from '../components/ui';
 import { api, type User } from '../lib/api';
@@ -14,6 +22,7 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const submit = async (e: React.FormEvent) => {
@@ -23,7 +32,7 @@ export function SignIn() {
     try {
       const res = await api.post<{ user: User }>('/api/auth/signin', { email, password, mfaCode: mfaCode || undefined });
       setUser(res.user);
-      navigate('/app');
+      navigate(resolvePostAuthTarget(location.state), { replace: true });
     } catch (err: any) {
       setError(err.message);
       if (err.payload?.mfaRequired) {
@@ -102,6 +111,7 @@ export function SignUp() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const strength = Math.min(4, Math.floor(form.password.length / 4) + (/[A-Z]/.test(form.password) ? 1 : 0) + (/\d/.test(form.password) ? 1 : 0));
@@ -114,7 +124,7 @@ export function SignUp() {
     try {
       const res = await api.post<{ user: User }>('/api/auth/signup', { email: form.email, password: form.password, displayName: form.displayName });
       setUser(res.user);
-      navigate('/app');
+      navigate(resolvePostAuthTarget(location.state), { replace: true });
     } catch (err: any) {
       setError(err.message);
     } finally {

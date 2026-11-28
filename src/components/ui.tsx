@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from './Icons';
 import { initials } from '../lib/format';
 
@@ -173,7 +174,7 @@ export function PageHeader({ title, description, breadcrumbs, actions }: { title
           {breadcrumbs.map((b, i) => (
             <span key={i} className="flex items-center gap-1.5">
               {i > 0 && <Icon.chevronRight size={12} className="text-line" />}
-              {b.href ? <a className="hover:text-ink transition-colors" href={b.href}>{b.label}</a> : <span className="text-ink">{b.label}</span>}
+              {b.href ? <Link className="hover:text-ink transition-colors" to={b.href}>{b.label}</Link> : <span className="text-ink">{b.label}</span>}
             </span>
           ))}
         </nav>

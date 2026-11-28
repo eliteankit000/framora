@@ -880,3 +880,25 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - Preserved `RequireAuth` and the nested admin authorization guard. No backend, database, auth rules, API contracts, or renderer code changed.
 - **Verification limitation:** GitHub source writes succeeded. Typecheck, build, route/browser tests, accessibility checks, and visual viewport checks were **NOT RUN** here. The legacy `src/claude-shell/*` files remain in the repository but are no longer mounted by application routes.
 - **Next:** run `npm run typecheck`, `npm run build`, existing test suites, and browser checks at mobile/tablet/desktop widths before merging this branch. Continue with UI-02 token compliance only after the missing authoritative design spec pointer is resolved or its approved tokens are verified from current source-of-truth docs.
+
+
+### Frontend UI-01 Verification & Repair (`fix/ui-routing-chat-first`) — 2026-11-28
+
+**STATUS: `VERIFIED` ON BRANCH `fix/ui-routing-chat-first` (Build, Typecheck, Static & Live Chromium Routing Suites Passed); NOT MERGED TO `main`.**
+
+- **Defects Identified & Repaired:**
+  - `src/App.tsx`: added query/hash-preserving `LegacyRedirect` and `LegacyProjectRedirect` helpers so `/app/projects/:projectId` redirects cleanly to canonical `/app/studios/projects/:projectId` and all legacy `/app/*` aliases preserve `?project=`, `?tab=`, `?script=`, `?job=`, and `?asset=` search parameters; updated `RequireAuth` to retain `${location.pathname}${location.search}${location.hash}` in `state.from`; added direct SPA `/app/chat` link fallback in the admin access guard and `*` 404 screen (`<Link to="/app/chat">`).
+  - `src/pages/Auth.tsx`: added safe internal redirect validation (`resolvePostAuthTarget`) on `SignIn` and `SignUp` to return to preserved `state.from` destinations with `/app/chat` default.
+  - `src/components/AppShell.tsx`: added `'Dashboard'` to `pageTitle`; preserved active `?project=` parameter on project-scoped studio sidebar links (`script`, `references`, `video`) and Chat Topbar `Video Studio` button; fixed project tree sub-link `aria-current="page"` and highlight states (`Conversation` vs `Workspace`); synchronized `<NavLink aria-current>` with custom `isActive`; moved mobile menu trigger cleanly inside top headers for `<1024px` viewports; deduplicated sidebar `/api/projects` reload on initial mount / rapid studio switching.
+  - `src/components/ui.tsx`: changed `PageHeader` breadcrumbs from full-reload `<a href>` to React Router `<Link to>`.
+  - Migrated all remaining internal `/app/*` links and navigations to canonical `/app/studios/*` routes across [Dashboard.tsx](../src/pages/Dashboard.tsx), [Projects.tsx](../src/pages/Projects.tsx), [ProjectWorkspace.tsx](../src/pages/ProjectWorkspace.tsx), [ScriptStudio.tsx](../src/pages/ScriptStudio.tsx), [ReferenceStudio.tsx](../src/pages/ReferenceStudio.tsx), [VideoStudio.tsx](../src/pages/VideoStudio.tsx), [Library.tsx](../src/pages/Library.tsx) (passing `?style=`), and [RenderQueue.tsx](../src/pages/RenderQueue.tsx), and changed initial default project sync `setParams` calls in `ScriptStudio.tsx`, `VideoStudio.tsx`, and `ReferenceStudio.tsx` to `{ replace: true }` to eliminate browser Back traps.
+- **Verification Executed After Final Source Edits:**
+  - `npm run typecheck` -> exit `0` (`tsconfig.json` and `tsconfig.server.json`)
+  - `npm run build` -> exit `0` (`vite build`, 48 modules)
+  - `node --import tsx --test tests/ui01-routing-navigation.test.ts` -> exit `0` (`2/2` suites pass: static light-only/`#6244c5`/non-legacy/no-`ClaudeCodeShell` checks + live Chromium E2E against fresh production bundle + isolated in-memory PGlite DB verifying unauth redirects, `state.from` return URL, signup/signin, all canonical routes, non-admin guard, legacy redirects + query preservation, project context + sidebar `aria-current`, SPA breadcrumbs, back/forward history, `*` 404, desktop collapse + 768x1024 / 390x844 mobile drawer, and TOTP MFA admin access with 0 page/console/429 errors)
+  - `npx tsx tests/step5-composer-ui-components.test.ts` -> exit `0` (`26/26` pass)
+  - `npm run test:security` -> exit `0`
+  - `NODE_ENV=test npx tsx tests/step2-workspace.test.ts` -> exit `0` (`38/38` pass)
+  - `npm run design:check` -> exit `1` (pre-existing pointer defect in `framora/DESIGN.md`; not part of UI-01 routing scope)
+- **Added Verification Asset:** [tests/ui01-routing-navigation.test.ts](../tests/ui01-routing-navigation.test.ts).
+- **Not Merged:** Changes remain isolated on `fix/ui-routing-chat-first` pending review/merge.

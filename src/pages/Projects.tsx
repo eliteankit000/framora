@@ -44,7 +44,7 @@ export default function Projects() {
       setForm({ name: '', description: '', format: 'short', language: 'en', niche: '', aspectRatio: '9:16' });
       push({ title: 'Project created', description: res.project.name, tone: 'success' });
       await reload(true);
-      navigate(`/app/projects/${res.project.id}`);
+      navigate(`/app/studios/projects/${res.project.id}`);
     } catch (err: any) {
       push({ title: 'Could not create project', description: err.message, tone: 'error' });
       await reload(true);
@@ -111,14 +111,14 @@ export default function Projects() {
           {filtered.map((p) => (
             <Card key={p.id} className={cx('group relative flex flex-col p-4 transition-shadow hover:shadow-sm', p.id.startsWith('temp-') && 'opacity-70')}>
               <div className="flex items-start justify-between gap-2">
-                <Link to={`/app/projects/${p.id}`} className="min-w-0 flex-1">
+                <Link to={`/app/studios/projects/${p.id}`} className="min-w-0 flex-1">
                   <h3 className="truncate text-[14px] font-medium hover:underline decoration-line underline-offset-2">{p.name}</h3>
                 </Link>
                 <Dropdown
                   align="right"
                   trigger={<IconButton label="Project actions"><Icon.more size={16} /></IconButton>}
                   items={[
-                    { label: 'Open project', icon: <Icon.arrowRight size={14} />, onClick: () => navigate(`/app/projects/${p.id}`) },
+                    { label: 'Open project', icon: <Icon.arrowRight size={14} />, onClick: () => navigate(`/app/studios/projects/${p.id}`) },
                     { label: 'Duplicate', icon: <Icon.copy size={14} />, onClick: () => act(p, 'duplicate') },
                     { label: p.status === 'archived' ? 'Restore' : 'Archive', icon: <Icon.layers size={14} />, onClick: () => act(p, p.status === 'archived' ? 'restore' : 'archive') },
                     { label: 'Delete', icon: <Icon.trash size={14} />, danger: true, onClick: () => act(p, 'delete') },

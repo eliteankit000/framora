@@ -77,7 +77,7 @@ export default function Library() {
                 <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[18px] text-muted">{s.description}</p>
                 <div className="mt-2.5 flex gap-1.5">
                   <Button size="sm" className="flex-1" onClick={() => setOpen(s)} icon={<Icon.eye size={12} />}>Details</Button>
-                  <Link to="/app/video" className="flex-1"><Button size="sm" variant="primary" className="w-full">Use</Button></Link>
+                  <Link to={`/app/studios/video?style=${encodeURIComponent(s.id)}`} className="flex-1"><Button size="sm" variant="primary" className="w-full">Use</Button></Link>
                 </div>
               </div>
             </Card>
