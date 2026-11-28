@@ -68,3 +68,12 @@ Implement the smallest safe render-submission contract that binds every job to t
 - GitHub source inspection only; no local checkout/runtime is attached to this session.
 - No test, typecheck, build, migration, render, Docker, PostgreSQL or Redis command has been executed in this session.
 - Branch created successfully; application files unchanged.
+
+## Additional confirmed control-flow findings
+
+- The PostgreSQL bridge explicitly rejects nested transactions: pg-worker.mjs raises 'Nested transaction on pinned client is not supported' when beginTx is called while a PoolClient is already pinned.
+- The current render submission opens db.transaction() and then calls reserveCredits(), which itself opens db.transaction(). When positive credit reservation is required on the PostgreSQL bridge, this is a concrete nested-transaction failure path. It requires transaction-aware credit helpers or one explicit withTransaction client; moving reservation outside the transaction would break atomicity and is not an acceptable workaround.
+- The legacy storyboard approval endpoint is not merely redundant: the worker's polling path selects awaiting_review jobs after video_projects.status becomes storyboard_approved. That endpoint therefore advances a state transition that the UI may depend on. Replacing it with a blind 409 would break review flow. The safe fix must bind the reviewed storyboard/timeline revision to an immutable production-plan revision and require matching active approval before this transition.
+- The production-plan revision created by the current prepare route records the source IDs and output settings with an empty planDocument. The later storyboard worker writes episode/timeline JSON separately. The reviewed timeline/storyboard is therefore not proven to be included in the content hash that the current approval route validates. R1 must bind the actual reviewed production artifact, not only the initial setup metadata.
+
+These findings are based on source inspection at the recorded base commit. They are not runtime-verified. Keep cloud rendering disabled until implementation and integration tests pass.
