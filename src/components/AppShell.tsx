@@ -261,6 +261,7 @@ export default function AppShell() {
           {PRIMARY_NAV.map(item => {
             const isActive =
               location.pathname === item.to ||
+              (item.to !== '/app/chat' && location.pathname.startsWith(`${item.to}/`)) ||
               (item.to === '/app/chat' && location.pathname === '/app');
             return (
               <NavItem
@@ -404,7 +405,7 @@ export default function AppShell() {
           {isCol && (
             <nav aria-label="Studios" className="flex flex-col gap-0.5 px-2">
               {STUDIOS_NAV.map(item => {
-                const isActive = location.pathname === item.to;
+                const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                 return (
                   <NavItem
                     key={item.to}
@@ -426,7 +427,7 @@ export default function AppShell() {
               </div>
               <nav aria-label="Studios" className="space-y-0.5">
                 {STUDIOS_NAV.map(item => {
-                  const isActive = location.pathname === item.to;
+                  const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                   return (
                     <NavItem
                       key={item.to}
