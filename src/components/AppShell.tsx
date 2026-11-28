@@ -285,7 +285,7 @@ export default function AppShell() {
             <div className="mb-1 flex h-7 items-center justify-between px-2">
               <h2 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Projects</h2>
               <Link
-                to="/app/projects"
+                to="/app/studios/projects"
                 onClick={onNav}
                 className="rounded px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
                 aria-label="View all projects"
@@ -594,7 +594,7 @@ export default function AppShell() {
                 </Link>
               )}
               <Link
-                to="/app/video"
+                to="/app/studios/video"
                 className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                 title="Video Studio"
               >
@@ -602,7 +602,7 @@ export default function AppShell() {
                 <span className="hidden sm:inline">Video Studio</span>
               </Link>
               <Link
-                to="/app/queue"
+                to="/app/studios/queue"
                 className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                 title="Render queue"
               >
