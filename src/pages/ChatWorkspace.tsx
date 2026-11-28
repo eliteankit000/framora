@@ -132,7 +132,7 @@ export default function ChatWorkspace() {
           icon={<Icon.sparkles size={20} />}
           title="Start with a project"
           description="A project keeps the script, files, templates and production history together. Create one, then describe the video you want to make."
-          action={<Link to="/app/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>Create a project</Button></Link>}
+          action={<Link to="/app/studios/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>Create a project</Button></Link>}
         />
       </Card>
     );
@@ -181,8 +181,8 @@ export default function ChatWorkspace() {
                     <Badge tone={message.metadata.exact ? 'success' : 'warn'}>
                       {message.metadata.actual} / {message.metadata.target} words {message.metadata.exact ? '· exact' : '· target not reached'}
                     </Badge>
-                    <Link to={`/app/video?project=${encodeURIComponent(selectedId)}${selectedStyleId ? `&style=${encodeURIComponent(selectedStyleId)}` : ''}`}><Button size="sm" variant="primary">Continue to production</Button></Link>
-                    <Link to={`/app/projects/${selectedId}?tab=script`}><Button size="sm">View saved script</Button></Link>
+                    <Link to={`/app/studios/video?project=${encodeURIComponent(selectedId)}${selectedStyleId ? `&style=${encodeURIComponent(selectedStyleId)}` : ''}`}><Button size="sm" variant="primary">Continue to production</Button></Link>
+                    <Link to={`/app/studios/projects/${selectedId}?tab=script`}><Button size="sm">View saved script</Button></Link>
                   </div>
                 )}
               </div>
@@ -202,7 +202,7 @@ export default function ChatWorkspace() {
         {visibleFiles.length > 0 && (
           <div className="mb-2 flex items-center gap-2 overflow-x-auto pb-1 scroll-thin" aria-label="Recent project files">
             {visibleFiles.map((asset) => (
-              <Link key={asset.id} to={`/app/projects/${selectedId}?tab=assets`} className="inline-flex max-w-[220px] shrink-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] text-muted transition-colors hover:bg-hover">
+              <Link key={asset.id} to={`/app/studios/projects/${selectedId}?tab=assets`} className="inline-flex max-w-[220px] shrink-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] text-muted transition-colors hover:bg-hover">
                 {asset.kind === 'voiceover' ? <Icon.waveform size={13} /> : asset.kind === 'reference_video' ? <Icon.video size={13} /> : <Icon.image size={13} />}
                 <span className="truncate text-ink">{asset.original_name}</span>
                 <span className="shrink-0">{KIND_LABEL[asset.kind]}</span>
