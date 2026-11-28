@@ -67,6 +67,7 @@ export default function App() {
         <Route path="code" element={<Navigate to="/app/chat" replace />} />
 
         {/* Backward-compatible paths redirect to the canonical studio routes. */}
+        <Route path="dashboard" element={<Navigate to="/app/studios/dashboard" replace />} />
         <Route path="projects" element={<Navigate to="/app/studios/projects" replace />} />
         <Route path="projects/:projectId" element={<ProjectWorkspace />} />
         <Route path="script" element={<Navigate to="/app/studios/script" replace />} />
