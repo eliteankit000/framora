@@ -1,0 +1,39 @@
+# FRAMORA Isolated Sandbox Container Image
+# Minimal, hardened execution image for animation style verification & rendering
+# Build with: docker build -t framora-sandbox:0.1.0 -f Dockerfile.sandbox .
+
+FROM python:3.11-slim-bookworm@sha256:d554a733daef4147040409a259fb9254334ceae089de936f33cfad5a62e0802c
+
+LABEL maintainer="FRAMORA Security Team <security@framora.internal>"
+LABEL description="Hardened zero-trust sandbox execution runtime for animation rendering"
+LABEL version="0.1.0"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+# Install runtime dependencies with pinned versions
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    fonts-dejavu-core \
+    && pip install --no-cache-dir \
+    pillow==10.4.0 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+# Create unprivileged runtime user
+RUN groupadd -g 10001 framora \
+    && useradd -u 10001 -g framora -s /sbin/nologin -M -d /nonexistent framora
+
+# Create directories
+RUN mkdir -p /opt/engine /scratch /output \
+    && chown -R 10001:10001 /opt/engine /scratch /output
+
+# Copy engine scripts
+COPY server/engine/py/ /opt/engine/
+RUN chmod -R 555 /opt/engine
+
+USER 10001:10001
+WORKDIR /scratch
+
+ENTRYPOINT ["python3", "/opt/engine/render_shots.py"]

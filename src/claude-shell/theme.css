@@ -1,0 +1,472 @@
+/* Claude Code Style Theme Tokens for FRAMORA */
+
+:root,
+.claude-theme-dark,
+[data-theme="dark"] {
+  /* Z-index token scale: composer 10, popovers 50, modals 60, toasts 70 */
+  --z-composer: 10;
+  --z-popover: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+
+  /* Theme Tokens - Dark (Default) */
+  --cc-page: #1F1E1D;
+  --cc-sidebar: #262624;
+  --cc-card: #30302E;
+  --cc-card-hover: #383835;
+  --cc-input: #30302E;
+  --cc-border: rgba(255, 255, 255, 0.08);
+  --cc-border-strong: rgba(255, 255, 255, 0.14);
+  --cc-text: #ECECEC;
+  --cc-muted: #9A9893;
+  --cc-accent: #D97757;
+  --cc-accent-hover: #E48666;
+  --cc-accent-subtle: rgba(217, 119, 87, 0.15);
+  --cc-accent-glow: rgba(217, 119, 87, 0.35);
+  --cc-code-bg: #181716;
+  --cc-diff-add-bg: rgba(46, 160, 67, 0.15);
+  --cc-diff-add-text: #4ade80;
+  --cc-diff-del-bg: rgba(248, 81, 73, 0.15);
+  --cc-diff-del-text: #f87171;
+  --cc-scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --cc-scrollbar-thumb-hover: rgba(255, 255, 255, 0.22);
+  --cc-composer-inner-bg: #262624;
+}
+
+:root[data-theme="light"],
+html[data-theme="light"],
+.claude-theme-light,
+[data-theme="light"] {
+  /* Theme Tokens - Light */
+  --cc-page: #FAF9F5;
+  --cc-sidebar: #F0EEE6;
+  --cc-card: #FFFFFF;
+  --cc-card-hover: #F8F6F0;
+  --cc-input: #FFFFFF;
+  --cc-border: rgba(0, 0, 0, 0.08);
+  --cc-border-strong: rgba(0, 0, 0, 0.14);
+  --cc-text: #1F1E1D;
+  --cc-muted: #6B6962;
+  --cc-accent: #D97757;
+  --cc-accent-hover: #C56546;
+  --cc-accent-subtle: rgba(217, 119, 87, 0.12);
+  --cc-accent-glow: rgba(217, 119, 87, 0.25);
+  --cc-code-bg: #F4F1EA;
+  --cc-diff-add-bg: rgba(34, 197, 94, 0.12);
+  --cc-diff-add-text: #16a34a;
+  --cc-diff-del-bg: rgba(239, 68, 68, 0.12);
+  --cc-diff-del-text: #dc2626;
+  --cc-scrollbar-thumb: rgba(0, 0, 0, 0.12);
+  --cc-scrollbar-thumb-hover: rgba(0, 0, 0, 0.24);
+  --cc-composer-inner-bg: #F8F7F2;
+}
+
+/* Logo theme toggle */
+.claude-theme-dark .framora-logo-dark { display: none !important; }
+.claude-theme-dark .framora-logo-light { display: block !important; }
+
+.claude-theme-light .framora-logo-dark { display: block !important; }
+.claude-theme-light .framora-logo-light { display: none !important; }
+
+.claude-shell-root {
+  font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--cc-text);
+  background-color: var(--cc-page);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  position: relative;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.claude-shell-root code,
+.claude-shell-root pre,
+.claude-shell-root .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Custom subtle scrollbars */
+.claude-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.2s ease;
+}
+
+.claude-scroll:hover {
+  scrollbar-color: var(--cc-scrollbar-thumb) transparent;
+}
+
+.claude-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.claude-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.claude-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+.claude-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: var(--cc-scrollbar-thumb);
+}
+
+.claude-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--cc-scrollbar-thumb-hover);
+}
+
+/* Shimmer animation for thinking */
+@keyframes claude-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.claude-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--cc-muted) 0%,
+    var(--cc-accent) 50%,
+    var(--cc-muted) 100%
+  );
+  background-size: 200% auto;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: claude-shimmer 2.2s linear infinite;
+}
+
+/* Blinking cursor for streaming */
+@keyframes claude-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.claude-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  background-color: var(--cc-accent);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: claude-blink 0.8s infinite;
+}
+
+/* Hairline dividers */
+.claude-hairline-t {
+  border-top: 1px solid var(--cc-border);
+}
+.claude-hairline-b {
+  border-bottom: 1px solid var(--cc-border);
+}
+.claude-hairline-l {
+  border-left: 1px solid var(--cc-border);
+}
+.claude-hairline-r {
+  border-right: 1px solid var(--cc-border);
+}
+
+/* Focus styles */
+.claude-shell-root button:focus-visible,
+.claude-shell-root input:focus-visible,
+.claude-shell-root textarea:focus-visible {
+  outline: 2px solid var(--cc-accent);
+  outline-offset: 1px;
+}
+
+/* ==========================================================================
+   Motion & Animation Polish for Video Creator Experience
+   ========================================================================== */
+
+/* Logo entrance & empty state glow pulse */
+@keyframes logo-entrance {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-logo-entrance {
+  animation: logo-entrance 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes empty-logo-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 4px 12px rgba(217, 119, 87, 0.2));
+    transform: scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 6px 26px rgba(217, 119, 87, 0.5));
+    transform: scale(1.02);
+  }
+}
+
+.animate-empty-logo-glow {
+  animation: empty-logo-pulse 4s ease-in-out infinite;
+}
+
+/* Primary Button Light Sheen Sweep & Hover Lift */
+.btn-primary-sheen {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
+}
+
+.btn-primary-sheen:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(217, 119, 87, 0.32);
+}
+
+.btn-primary-sheen:active {
+  transform: scale(0.97);
+}
+
+.btn-primary-sheen::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.2),
+    transparent
+  );
+  transform: skewX(-20deg);
+  transition: none;
+}
+
+.btn-primary-sheen:hover::after {
+  animation: sheen-sweep 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sheen-sweep {
+  0% {
+    left: -100%;
+  }
+  100% {
+    left: 200%;
+  }
+}
+
+/* Sidebar Project Row Accent Slide-in Indicator */
+.project-row-item {
+  position: relative;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.project-row-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 15%;
+  bottom: 15%;
+  width: 3px;
+  background-color: var(--cc-accent);
+  border-radius: 0 3px 3px 0;
+  transform: scaleY(0);
+  opacity: 0;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.project-row-item:hover::before,
+.project-row-item.active-row::before {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+.project-row-item:hover {
+  background-color: rgba(217, 119, 87, 0.08);
+}
+
+/* Animated Equalizer Waveform for Rendering Projects */
+.waveform-bar {
+  display: inline-block;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--cc-accent);
+  animation: soundwave 1s ease-in-out infinite;
+}
+
+.waveform-bar:nth-child(1) { height: 8px; animation-delay: 0.1s; }
+.waveform-bar:nth-child(2) { height: 12px; animation-delay: 0.25s; }
+.waveform-bar:nth-child(3) { height: 6px; animation-delay: 0.4s; }
+.waveform-bar:nth-child(4) { height: 10px; animation-delay: 0.2s; }
+
+@keyframes soundwave {
+  0%, 100% { transform: scaleY(0.4); }
+  50% { transform: scaleY(1.2); }
+}
+
+/* Composer Focus & Generating Glow with Container Queries */
+.composer-card {
+  container-type: inline-size;
+  container-name: composer;
+  position: relative;
+  z-index: var(--z-composer, 10);
+  transition: border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Strict collapse order based on composer container width */
+/* 1. First to collapse when tight: Direction Mode chip text -> icon-only */
+@container composer (max-width: 620px) {
+  .composer-mode-text {
+    display: none !important;
+  }
+}
+
+/* 2. Second to collapse: Editing mode toggle text -> icon-only */
+@container composer (max-width: 520px) {
+  .composer-editing-text {
+    display: none !important;
+  }
+}
+
+/* 3. Third to collapse: Aspect Ratio text -> icon-only */
+@container composer (max-width: 430px) {
+  .composer-ratio-text {
+    display: none !important;
+  }
+}
+
+/* 4. Fourth to collapse: Animation Style button text -> mini thumbnail only */
+@container composer (max-width: 350px) {
+  .composer-style-text {
+    display: none !important;
+  }
+}
+
+/* Neutral inner prompt box - NO orange focus outline or glow */
+.composer-inner-box {
+  background-color: var(--cc-composer-inner-bg);
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  padding: 12px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.composer-inner-box:focus-within {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+}
+
+.claude-theme-light .composer-inner-box:focus-within {
+  border-color: rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.08);
+}
+
+.composer-generating {
+  border-color: var(--cc-accent) !important;
+  box-shadow: 0 0 16px rgba(217, 119, 87, 0.25) !important;
+  animation: composer-glow-pulse 2s ease-in-out infinite;
+}
+
+@keyframes composer-glow-pulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(217, 119, 87, 0.2); }
+  50% { box-shadow: 0 0 22px rgba(217, 119, 87, 0.45); }
+}
+
+/* Timeline Scanner Line for Live Preview */
+@keyframes timeline-scan {
+  0% { left: 0%; opacity: 0.8; }
+  50% { opacity: 1; }
+  100% { left: 100%; opacity: 0.8; }
+}
+
+.timeline-scanner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #FFFFFF;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+  animation: timeline-scan 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Sparkle Burst Animation for Style Selection */
+@keyframes sparkle-burst {
+  0% { transform: scale(0.6) rotate(0deg); opacity: 0; }
+  50% { transform: scale(1.2) rotate(45deg); opacity: 1; }
+  100% { transform: scale(1) rotate(90deg); opacity: 0; }
+}
+
+.animate-sparkle-burst {
+  animation: sparkle-burst 0.5s ease-out forwards;
+}
+
+/* Micro-interaction icons */
+.icon-rotate-hover:hover {
+  transform: rotate(15deg) scale(1.08);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.icon-play-hover:hover {
+  transform: scale(1.1) translateX(1px);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.icon-plus-hover:hover {
+  transform: rotate(90deg);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.icon-float-hover:hover {
+  transform: translateY(-2px);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Video Canvas Soft Vignette */
+.video-canvas-vignette {
+  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.7);
+}
+
+/* Mobile Bottom Sheet Slide Up */
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-slideUp {
+  animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary-sheen,
+  .btn-primary-sheen::after,
+  .animate-logo-entrance,
+  .animate-empty-logo-glow,
+  .composer-generating,
+  .waveform-bar,
+  .icon-rotate-hover,
+  .icon-play-hover,
+  .icon-plus-hover,
+  .icon-float-hover {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

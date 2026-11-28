@@ -1,0 +1,11 @@
+/node_modules/
+/dist/
+/data/
+/storage/
+.env
+.env.*
+!.env.example
+/archive/
+.stop-preview
+/graphify-out/
+.graphify_*

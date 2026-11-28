@@ -1,0 +1,37 @@
+# FRAMORA — Renderer Requirements Traceability Matrix
+
+**Operation ID:** `FR-RENDERER-RECOVERY-001`  
+**Inspection Date:** 2026-11-28  
+**Authoritative Requirement Sources:** [BACKEND_GAP_MATRIX.md](file:///C:/Users/LAPTOP%20WORLD/Downloads/FRAMORA/FRAMORA/FRAMORA/FRAMORA/framora/framora/docs/audit/BACKEND_GAP_MATRIX.md), [PRD.md](file:///C:/Users/LAPTOP%20WORLD/Downloads/FRAMORA/FRAMORA/FRAMORA/FRAMORA/framora/framora/PRD.md), [VIDEO_PIPELINE_AND_RENDERER_SPEC.md](file:///C:/Users/LAPTOP%20WORLD/Downloads/FRAMORA/FRAMORA/FRAMORA/FRAMORA/framora/framora/docs/video/VIDEO_PIPELINE_AND_RENDERER_SPEC.md), [REQUIREMENTS_CONFLICT_REGISTER.md](file:///C:/Users/LAPTOP%20WORLD/Downloads/FRAMORA/FRAMORA/FRAMORA/FRAMORA/framora/framora/docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md)
+
+---
+
+## 1. Core Phase 4 Traceability Matrix
+
+| Requirement | Required Capability | Existing Implementation | Exact Code & Test Evidence | Result |
+|---|---|---|---|---|
+| **REQ-BE-28 / VID-033** | Approved pre-built `studio-kit.zip` renderer artifact inspected, licensed, checksummed, and integrated via adapter | Missing monolithic kit; bundled `vistoon-demo-kit@0.1.0` (`engine.ts` + `render_shots.py`) draws Pillow text cards only | Recovered Recycle Bin `$RZ98RXR\studio-kit.zip` (`9c6959c7...`) is a 5-file stub + `remotion` `node_modules`. Real motion kits exist separately (`2d-animation-production-studio.zip` `$RHSBO5F.zip`; `what-if-animation` Remotion 4.0.530) without owner selection/license clearance (`CONF-005`, `VP-002`, `VP-003`). | **BLOCKED** |
+| **Renderer Integration / REQ-BE-27 / REQ-BE-22** | Adapter interface + hardened Tier-A/Tier-B Docker sandbox verification (`--network none`, `--read-only`, `10001:10001`, `--cap-drop ALL`) | `engine.ts`, `sandbox-runner.ts`, `Dockerfile.sandbox`, `style-test-pipeline.ts` implemented separately, **but unwired and mismatched** | `jobs.ts` invokes host `render_shots.py`/`ffmpeg` directly (not `sandbox-runner.ts`). `Dockerfile.sandbox:39` defines `ENTRYPOINT ["python3", "/opt/engine/render_shots.py"]` while `sandbox-runner.ts:144-151` appends `'python3', '/opt/engine/render_shots.py', '--adapter', ... '--output', '/output/rendered.mp4'`, whereas `render_shots.py:102` parses positional `sys.argv[1], sys.argv[2]` for PNG output. Docker daemon absent (`step4b` 56 pass, 9 skipped). | **FAIL / BLOCKED** |
+| **Cloud Rendering / REQ-BE-20 / REQ-BE-21 / REQ-BE-23 / VID-030 / VID-032** | Decoupled worker consuming Redis/BullMQ queue and reading/writing private object storage (R2/S3) | `server/worker.ts` decoupled from `server/index.ts`; `BullMqRenderQueue` & `S3StorageProvider` classes exist; `CLOUD_RENDER_WORKER_CONFIGURED = false` | `worker.ts:46-48` BullMQ worker handler only logs job ID; `render.ts:enqueueJob()` does not push to BullMQ; `jobs.ts:tick()` polls DB and returns early when `CLOUD_RENDER_WORKER_CONFIGURED === false`; `jobs.ts:125,216,243` and `render.ts:349` read/write raw local disk instead of `getStorageProvider('worker')`. Live Redis/R2/Docker absent. | **BLOCKED** |
+| **Audio Synchronization / REQ-BE-18 / REQ-BE-19 / VP-007 / VP-008** | Speech forced alignment (`words.json` with confidence/provenance), pause-aware SFX, TTS adapter, `-14 LUFS` mastering | `engine.ts:alignWords`, `engine.ts:mixAudio`, `engine.ts:masterVideo` | `alignWords` (`engine.ts:87-99`) synthesizes character-weighted timestamps (no PocketSphinx/Whisper). `mixAudio` uses constant 110 Hz sine bed ducked with `sidechaincompress` (no pause-aware SFX). ElevenLabs adapter (`REQ-BE-18`) is `NOT_STARTED`. `masterVideo` applies `loudnorm=I=-14:TP=-1:LRA=11`. | **FAIL** |
+| **Output Validation / REQ-BE-30 / VID-021 / VID-035 / VID-036 / VP-017** | Integer-frame + rational FPS timeline; `ffprobe -of json` probe; container/resolution/duration/audio/black/freeze/loudness/true-peak QA gating completion | `engine.ts:compileTimeline`, `engine.ts:runQualityChecks`, `jobs.ts:235-237`, `style-test-runner.ts:160-235` | `jobs.ts:237` blocks completion if `qa.pass` is false. **Gaps:** `compileTimeline` uses decimal seconds (`toFixed(2)`), not integer frames; `engine.ts:runQualityChecks` uses regex over `ffmpeg -i` (`probeMedia`), lacks `freezedetect` (only in `style-test-runner.ts:204`), and treats `truePeak === null` as `pass: true` (`engine.ts:271`). | **FAIL (PARTIAL)** |
+
+---
+
+## 2. Extended Renderer Governance & Control-Plane Traceability
+
+| Requirement | Capability | Implementation Evidence | Test Result in Session | Result |
+|---|---|---|---|---|
+| **REQ-BE-11 / REQ-BE-29 / VID-008..010** | Immutable `plan_revisions` + SHA-256 hash-bound `plan_approvals`, blocking `autoApprove` bypass | `production-plans.ts`, `012`, `015`, `render.ts:185` (`POST /video/render` enforces; **Gap:** `POST /video/storyboard` omits `planRevisionId` & `/approve` writes legacy `auto_approve=1`; worker `runToCompletion` does not re-check `plan_approvals`) | `mvp-launch-blockers.test.ts` (Workstream A pass), `audit-remediation.test.ts` (AUD-04 pass) | **PARTIAL (Worker & Storyboard Gap)** |
+| **REQ-BE-24 / REQ-BE-26** | Magic-byte sniff + quarantine + ClamAV malware scan | `storage.ts`, `malware-scanner.ts`, `014`, `jobs.ts:122` checks `scan_status === 'clean'` | `step6-storage-provider` (37/37), `audit-remediation` (AUD-01 EICAR pass); live `clamscan` absent on host (`fail-closed` in prod) | **BLOCKED (Live ClamAV)** |
+| **REQ-BE-31 / AUD-02 / AUD-06** | Transactional credit reservation, settle on completion, release on cancel/expiry | `credits.ts`, `013`, `015`, `render.ts:194-208`, `jobs.ts:251-257,338` | `mvp-launch-blockers` (Workstream C pass), `audit-remediation` (AUD-02/06 pass); commercial rates `COM-01..17` blocked (`BILLING_COMMERCIAL_CONFIGURED=false`) | **BLOCKED (`COM-01..17`)** |
+| **REQ-BE-34 / REQ-BE-35 / VID-006 / VID-007** | Admin ZIP non-execution, isolated style verification, Ed25519 attestation, PG `verify_style()` trigger | `zip.ts`, `skill-analyzer.ts`, `attestation.ts`, `002`, `004` | `step3-admin-skills` (39/39), `step4-admin-style-review` (55/55), `step4b` (56/56 + 9 skipped) | **VERIFIED (Local/Emulated); BLOCKED (Live Docker)** |
+
+---
+
+## 3. Unresolved Requirement Conflicts Requiring Owner Decision
+
+1. **`CONF-005` / `VP-002` / `VP-003` (Renderer Identity & Tech Stack):** `PRD.md` (`VID-033`), `BACKEND_GAP_MATRIX.md` (`REQ-BE-28`), and `FRAMORA_COMPLETE_30_DAY_PLAN` §5.7 require `studio-kit.zip` with Remotion/Chromium/PocketSphinx, while `REQUIREMENTS_CONFLICT_REGISTER.md:17` marked `CONF-005` resolved around `vistoon-demo-kit@0.1.0` — leaving a direct contradiction between `CONF-005` and `REQ-BE-28` (`BLOCKED`), `VP-003` (`Open`), and the 13 advertised motion styles in `animationStyles.ts`.
+2. **Licensing Conflict (`Gap G1`):** Adopting Remotion (`what-if-animation` 4.0.530 / `reel-studio-kit` 4.0.538) introduces a proprietary Remotion company-license requirement for commercial SaaS rendering, whereas `2d-animation-production-studio` (`@napi-rs/canvas`) or `vistoon-demo-kit` avoids Remotion licensing.
+3. **`VP-008` (Speech Alignment Engine):** `alignWords()` is synthetic, `bootstrap.sh` mentions `pocketsphinx`, and `2d-animation-production-studio` uses `faster-whisper`/`whisper`/`vosk`. Owner selection is required.
+4. **`VP-017` (True-Peak QA Threshold):** `engine.ts:259,271` parses `Peak: dBFS` from `ebur128=peak=true` and treats `truePeak === null` as `pass: true` instead of fail-closed true-peak measurement.
