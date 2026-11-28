@@ -10,19 +10,18 @@ type RecentProject = { id: string; name: string; updated_at: string };
 
 /** Primary navigation destinations */
 const PRIMARY_NAV = [
-  { to: '/app/code',      label: 'Claude Code Shell', icon: 'sparkles', end: false },
-  { to: '/app/chat',      label: 'New Chat',  icon: 'sparkles', end: true  },
-  { to: '/app/projects',  label: 'Projects',  icon: 'folder',   end: false },
-  { to: '/app/templates', label: 'Templates', icon: 'image',    end: false },
+  { to: '/app/chat',                  label: 'New Chat',  icon: 'sparkles', end: true },
+  { to: '/app/studios/projects',      label: 'Projects',  icon: 'folder',   end: false },
+  { to: '/app/studios/templates',     label: 'Templates', icon: 'image',    end: false },
 ] as const;
 
 /** Studios navigation destinations */
 const STUDIOS_NAV = [
-  { to: '/app/script',     label: 'Script Studio',    icon: 'pen'    },
-  { to: '/app/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
-  { to: '/app/references', label: 'Reference Studio', icon: 'layers' },
-  { to: '/app/video',      label: 'Video Studio',     icon: 'video'  },
-  { to: '/app/library',    label: 'Library',          icon: 'film'   },
+  { to: '/app/studios/script',     label: 'Script Studio',    icon: 'pen'    },
+  { to: '/app/studios/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
+  { to: '/app/studios/references', label: 'Reference Studio', icon: 'layers' },
+  { to: '/app/studios/video',      label: 'Video Studio',     icon: 'video'  },
+  { to: '/app/studios/library',    label: 'Library',          icon: 'film'   },
 ] as const;
 
 type NavDestination = { to: string; label: string; icon: string; end?: boolean };
@@ -130,9 +129,9 @@ export default function AppShell() {
 
   const accountItems = [
     ...(user?.role === 'admin'
-      ? [{ label: 'Admin console', icon: <Icon.shield size={14} />, onClick: () => navigate('/app/admin') }]
+      ? [{ label: 'Admin console', icon: <Icon.shield size={14} />, onClick: () => navigate('/app/studios/admin') }]
       : []),
-    { label: 'Account settings', icon: <Icon.settings size={14} />, onClick: () => navigate('/app/settings') },
+    { label: 'Account settings', icon: <Icon.settings size={14} />, onClick: () => navigate('/app/studios/settings') },
     { label: 'Sign out', icon: <Icon.logout size={14} />, onClick: async () => { await signOut(); navigate('/'); } },
   ];
 
@@ -224,7 +223,7 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-0.5">
               <IconButton
                 label="Search projects & chats"
-                onClick={() => navigate('/app/projects')}
+                onClick={() => navigate('/app/studios/projects')}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
                 <Icon.search size={15} />
@@ -350,7 +349,7 @@ export default function AppShell() {
                             <span className="truncate">Conversation</span>
                           </Link>
                           <Link
-                            to={`/app/projects/${project.id}`}
+                            to={`/app/studios/projects/${project.id}`}
                             onClick={onNav}
                             className="flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
                           >
@@ -586,7 +585,7 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-1.5">
               {activeProjectId && (
                 <Link
-                  to={`/app/projects/${activeProjectId}`}
+                  to={`/app/studios/projects/${activeProjectId}`}
                   className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                   title="Project workspace"
                 >
