@@ -41,3 +41,18 @@
 4. **CLOSED / VERIFIED — Legacy Plaintext `users.mfa_secret` Column (`011_schema_cleanup.sql`)**: Dropped in Migration 011 behind fail-closed non-null guard in Task 1.2.
 5. **PARTIAL / BOUNDARY VERIFIED — Rate Limiter (`server/lib/rate-limiter.ts`)**: Replaced raw `Map` with `RedisRateLimiter` + fail-closed production requirement (`REDIS_URL` mandatory, `503` on Redis outage); live multi-instance Redis verification remains `BLOCKED` (no Redis on host).
 6. **CLOSED / VERIFIED (2026-11-27, `FRAMORA_DATABASE_RLS_ARCHITECTURE_FINAL_REPORT.md`)**: `AUD-01`–`AUD-09` remediated. `AUD-03` resolved via async `PoolClient` transaction pinning (`server/lib/pg-pool.ts`, `server/db.ts`) and `016_transaction_pinned_tenant_rls.sql` (`FORCE ROW LEVEL SECURITY` + `app_current_tenant_id()` / `app_role_context()` policies; verified in `tests/database-transaction-rls.test.ts` 4/4 on PG 16); `AUD-07` live Redis runtime remains pending host Redis.
+
+---
+
+## 3. Reconciled Security Status & `SEC-REN-02` Remediation Update — 2026-11-28
+
+Per cross-verification of actual current source code and `FR-RENDERER-RECOVERY-001`:
+
+- **Stale Historical Entries Reconciled (Do Not Trust Without Code Check):**
+  - Historical Section 1 lines for `D-03` (`server/index.ts:152` `startWorker`) and `D-05` (`server/index.ts:60-72` raw `Map`) were superseded by Section 2 #2 and #5 (`server/worker.ts`, `server/lib/rate-limiter.ts`).
+  - Section 2 #1 (`CLOSED / VERIFIED — Render Approval Bypass`) was **overturned by 2026-11-28 source inspection (`SEC-REN-03`)**: while `POST /api/projects/:projectId/video/render` enforces `authorizeRenderFromApprovedPlan()`, `POST /api/render-jobs/:jobId/approve` (`server/routes/render.ts:237`) still writes `auto_approve = 1`, `POST /video/storyboard` and `POST /render-jobs/:jobId/revise` enqueue `render_jobs` without `planRevisionId`/`approvedPlanHash`, and worker `runToCompletion()` does not re-verify `plan_approvals` or `assertStyleCanRender()`. Status reconciled to **`IN_PROGRESS` / `HIGH`**.
+- **`SEC-REN-02` Remediated (`VERIFIED` in Unit/Mocked-Docker Regression Tests; Live Docker `BLOCKED`):**
+  - Eliminated shell string interpolation (`execAsync`) across `server/lib/media-probe-worker.ts` (`executeProbe`) and `server/lib/sandbox/sandbox-runner.ts` (`checkDockerAvailable`, `cleanOrphanContainers`, `runInSandbox`), replacing all Docker CLI invocations with shell-free `spawn`/`execFile` argv arrays.
+  - Fixed `Dockerfile.sandbox` `ENTRYPOINT` collision on container media probing via explicit `--entrypoint ffprobe` alongside `--network none`, `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=16m`, `--user 10001:10001`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--memory 256m`, `--memory-swap 256m`, and `--pids-limit 32`.
+  - Removed silent unsandboxed host `probeMedia` fallback when `NODE_ENV === 'production'`, added `scan_status` quarantine defense-in-depth in `processNextMediaProbeJob()`, added strict `STORAGE_DIR` containment (`resolveContainedStoragePath()`) guarding both `processNextMediaProbeJob` and `cleanOrphanAssets`, and blocked Tier-B `scriptFile` `..` traversal in `buildHardenedDockerArgs()`.
+  - Verified via `tests/security-media-probe-sandbox.test.ts` (7/7 pass); remaining renderer/worker findings **`SEC-REN-01` (Critical)**, **`SEC-REN-03`..`06` (High/Medium)** remain open (`CLOUD_RENDER_WORKER_CONFIGURED = false`, `isProd` startup block preserved).

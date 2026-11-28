@@ -1,4 +1,4 @@
-import { exec, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +6,8 @@ import { promisify } from 'node:util';
 import { db, now } from '../../db.ts';
 import { signSandboxAttestation } from './attestation.ts';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+const SAFE_CONTAINER_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
 
 export interface SandboxConfig {
   image: string;
@@ -88,7 +89,7 @@ export interface SandboxRunResult {
  */
 export async function checkDockerAvailable(): Promise<{ available: boolean; runtime: string; error?: string }> {
   try {
-    const { stdout } = await execAsync('docker info --format "{{.DefaultRuntime}}"', { timeout: 4000 });
+    const { stdout } = await execFileAsync('docker', ['info', '--format', '{{.DefaultRuntime}}'], { timeout: 4000 });
     const detected = stdout.trim() || 'runc';
     return { available: true, runtime: detected };
   } catch (err: any) {
@@ -150,8 +151,13 @@ export function buildHardenedDockerArgs(
       '--output', '/output/rendered.mp4'
     );
   } else if (spec.tier === 'B' && spec.entrypoint) {
+    const rawScript = String(spec.entrypoint.scriptFile || '').replace(/\\/g, '/');
+    const normalizedScript = path.posix.normalize(rawScript);
+    if (!normalizedScript || normalizedScript === '.' || normalizedScript.startsWith('/') || normalizedScript.startsWith('../') || normalizedScript.includes('/../') || normalizedScript.includes('\0')) {
+      throw new Error('Invalid Tier-B sandbox entrypoint path');
+    }
     const bin = spec.entrypoint.runtime === 'python' ? 'python3' : 'node';
-    args.push(bin, path.join('/input/package', spec.entrypoint.scriptFile), ...(spec.entrypoint.args || []));
+    args.push(bin, path.posix.join('/input/package', normalizedScript), ...(spec.entrypoint.args || []));
   }
 
   return args;
@@ -200,10 +206,17 @@ export async function cleanOrphanContainers(): Promise<number> {
   if (!docker.available) return 0;
 
   try {
-    const { stdout } = await execAsync('docker ps -a --filter "label=framora.sandbox=true" --format "{{.ID}}"', { timeout: 5000 });
-    const ids = stdout.trim().split('\n').filter(Boolean);
+    const { stdout } = await execFileAsync(
+      'docker',
+      ['ps', '-a', '--filter', 'label=framora.sandbox=true', '--format', '{{.ID}}'],
+      { timeout: 5000 }
+    );
+    const ids = stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((id) => SAFE_CONTAINER_ID_RE.test(id));
     for (const id of ids) {
-      await execAsync(`docker rm -f ${id}`).catch(() => {});
+      await execFileAsync('docker', ['rm', '-f', id], { timeout: 5000 }).catch(() => {});
     }
     return ids.length;
   } catch {
@@ -267,13 +280,13 @@ export async function runInSandbox(
   let executionError: string | undefined;
 
   try {
-    const child = spawn('docker', dockerArgs);
+    const child = spawn('docker', dockerArgs, { shell: false });
 
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      execAsync(`docker kill ${containerName}`).catch(() => {});
-      execAsync(`docker rm -f ${containerName}`).catch(() => {});
+      execFileAsync('docker', ['kill', containerName], { timeout: 5000 }).catch(() => {});
+      execFileAsync('docker', ['rm', '-f', containerName], { timeout: 5000 }).catch(() => {});
     }, config.timeoutMs);
 
     child.stdout.on('data', (d) => {
@@ -304,7 +317,7 @@ export async function runInSandbox(
     executionError = err.message || 'Sandbox execution error';
   } finally {
     // Ensure container is destroyed
-    await execAsync(`docker rm -f ${containerName}`).catch(() => {});
+    await execFileAsync('docker', ['rm', '-f', containerName], { timeout: 5000 }).catch(() => {});
   }
 
   const durationMs = Date.now() - startTime;
