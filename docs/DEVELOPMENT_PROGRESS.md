@@ -867,3 +867,16 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - [server/lib/sandbox/sandbox-runner.ts](../server/lib/sandbox/sandbox-runner.ts):
   - Replaced all remaining `execAsync` shell invocations (`docker info`, `docker ps`, `docker kill`, `docker rm`) with shell-free `execFileAsync('docker', [...])` + strict `SAFE_CONTAINER_ID_RE` validation, passed `{ shell: false }` to `spawn`, and added Tier-B `scriptFile` POSIX normalization rejecting `..` traversal in `buildHardenedDockerArgs()`.
 - Added [tests/security-media-probe-sandbox.test.ts](../tests/security-media-probe-sandbox.test.ts) covering shell-metacharacter neutralization, hardening flags/`--entrypoint ffprobe`, mocked Docker JSON probe parsing, production fail-closed behavior, quarantine gating, `STORAGE_DIR` path traversal blocking, and Tier-B path traversal rejection.
+
+
+## Frontend UI-01 — Chat-first routing and canonical navigation — 2026-11-28
+
+**STATUS: IMPLEMENTED ON BRANCH; AUTOMATED VERIFICATION NOT RUN IN THIS REMOTE-ONLY SESSION.**
+
+- Confirmed the current FRAMORA product baseline is chat-first and light-only with violet accent `#6244C5`; the uploaded VISTOON plans are historical inputs and their terracotta token is superseded by the current FRAMORA brand decision.
+- `src/App.tsx`: restored the public Landing route at `/`; made the authenticated `/app` shell use the real `ChatWorkspace`; routed `/app` to `/app/chat`; retained studio routes under `/app/studios/*`; added backward-compatible redirects for prior `/app/*` paths; removed active route mounts for the mock `ClaudeCodeShell`.
+- `src/components/AppShell.tsx`: removed the fake Claude Code Shell navigation item and aligned primary/studio navigation and account links with canonical routes.
+- `src/pages/ChatWorkspace.tsx`: updated production continuation and project links to canonical studio routes.
+- Preserved `RequireAuth` and the nested admin authorization guard. No backend, database, auth rules, API contracts, or renderer code changed.
+- **Verification limitation:** GitHub source writes succeeded. Typecheck, build, route/browser tests, accessibility checks, and visual viewport checks were **NOT RUN** here. The legacy `src/claude-shell/*` files remain in the repository but are no longer mounted by application routes.
+- **Next:** run `npm run typecheck`, `npm run build`, existing test suites, and browser checks at mobile/tablet/desktop widths before merging this branch. Continue with UI-02 token compliance only after the missing authoritative design spec pointer is resolved or its approved tokens are verified from current source-of-truth docs.
