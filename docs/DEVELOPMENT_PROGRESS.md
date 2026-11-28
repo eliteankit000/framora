@@ -902,3 +902,22 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
   - `npm run design:check` -> exit `1` (pre-existing pointer defect in `framora/DESIGN.md`; not part of UI-01 routing scope)
 - **Added Verification Asset:** [tests/ui01-routing-navigation.test.ts](../tests/ui01-routing-navigation.test.ts).
 - **Not Merged:** Changes remain isolated on `fix/ui-routing-chat-first` pending review/merge.
+
+
+### Frontend UI-02 Design Governance Reconciliation & Checker Repair — 2026-11-28
+
+**STATUS: `IMPLEMENTED & VERIFIED` ON BRANCH `fix/ui-routing-chat-first` (Light-Only / Violet `#6244C5` Baseline Enforced; `CONF-001` Remains `OPEN / BLOCKED` Pending Owner Decision on External Rev 2.1 Proposal); NOT MERGED TO `main`.**
+
+- **Root Cause Identified:**
+  - Repository `framora/DESIGN.md` was a 1-line pointer (`../../DESIGN.md`) referencing an external file outside `.git` containing the unapproved Rev 2.1 dark/terracotta (`#1F1E1D` / `#D97757`) `ClaudeCodeShell` spec conflicted under `CONF-001`.
+  - [AGENTS.md](../AGENTS.md) L23 mirrored that out-of-repo `../../DESIGN.md` pointer and mentioned `"dark/light themes"`, contradicting `AGENTS.md` L21, `CLAUDE.md` §2/§3.3, `PRD.md` §3 (`DEC-005`), `FEATURES.md` §1.1, `docs/BRAND_NAMING_DECISION.md`, and `docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md` (`CONF-001`).
+  - [scripts/check-design.js](../scripts/check-design.js) expected `# FRAMORA — Frontend Design Rulebook & Specification` inside `framora/DESIGN.md` (failing fatally on line 152 before scanning) and targeted only the obsolete unmounted `src/claude-shell/` folder + `--cc-*` CSS variables instead of the active frontend (`src/`, `tailwind.config.js`, `src/styles.css`, `index.html`).
+- **Governance & Token Repairs Implemented:**
+  - [DESIGN.md](../DESIGN.md): replaced the broken external pointer with a self-contained repository-local authoritative rulebook locked to the active owner-approved baseline (**light-only**, warm cream `#FAF9F6`/`#F5F4F0`/`#FFFFFF`, charcoal `#262624`, muted `#66636D`, violet `#6244C5`, single transforming sidebar `AppShell.tsx`, `src/components/Icons.tsx`), explicitly keeping external Rev 2.1 dark/terracotta proposals blocked under `CONF-001`.
+  - [AGENTS.md](../AGENTS.md) & [.claude/commands/design-check.md](../.claude/commands/design-check.md): aligned pointer to repository-local [DESIGN.md](../DESIGN.md) and active light-only `#6244C5` Tailwind architecture.
+  - [docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md](audit/REQUIREMENTS_CONFLICT_REGISTER.md): updated `CONF-001` status details honestly without silently resolving the open owner decision on external `../../DESIGN.md` Rev 2.1.
+  - [scripts/check-design.js](../scripts/check-design.js): updated to resolve repository-local `/DESIGN.md`, enforce `tailwind.config.js` / `src/styles.css` / `index.html` approved tokens, scan all `28` active `src/` UI files while explicitly excluding unmounted `src/claude-shell/` (`30` files), reject dark mode variants/toggles/`ClaudeCodeShell`/`--cc-*`/terracotta hexes/prohibited icon libraries/banned copy/user-facing `VISTOON` strings as hard violations (`exit 1`), and retain informational arbitrary-hex warnings (`20` warnings across `9` files, `exit 0`).
+  - Cleaned remaining active dark/terracotta token leaks without UI redesign: [index.html](../index.html) (`meta[name="theme-color"]` `#1F1E1D` -> `#FAF9F6`), [src/components/ui.tsx](../src/components/ui.tsx) (`accent-ghost` hover `#f8e5db` -> `hover:bg-accent/15`, `Avatar` fallback `#D97757` -> `#6244C5`), [src/components/shared.tsx](../src/components/shared.tsx) (`ScoreRing` mid-tier `#D97757` -> `#6244C5`), and [src/pages/Settings.tsx](../src/pages/Settings.tsx) (default/swatch `#D97757` -> `#6244C5`).
+  - Added [tests/ui02-design-governance.test.ts](../tests/ui02-design-governance.test.ts) covering spec/token consistency, clean `check-design.js` execution, and isolated controlled negative failure detection.
+- **Verification Executed:**
+  - `npm run design:check`, `npm run typecheck`, `npm run build`, `node --import tsx --test tests/ui02-design-governance.test.ts`, `node --import tsx --test tests/ui01-routing-navigation.test.ts`, `npx tsx tests/step5-composer-ui-components.test.ts`, `npm run test:security`, and `NODE_ENV=test npx tsx tests/step2-workspace.test.ts` executed on `fix/ui-routing-chat-first` prior to commit, plus live controlled negative mutation check confirming `design:check` exit `1` on invalid `#D97757` / `dark:` / `--cc-*` violations before clean revert.

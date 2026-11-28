@@ -24,7 +24,7 @@ export function ScoreRing({ score, size = 64 }: { score: number; size?: number }
   const r = (size - 8) / 2;
   const c = 2 * Math.PI * r;
   const pct = Math.max(0, Math.min(100, score));
-  const color = score >= 85 ? '#39845A' : score >= 70 ? '#D97757' : '#C45454';
+  const color = score >= 85 ? '#39845A' : score >= 70 ? '#6244C5' : '#C45454';
   return (
     <div className="relative" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">

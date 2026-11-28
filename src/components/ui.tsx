@@ -25,7 +25,7 @@ export function Button({ variant = 'secondary', size = 'md', loading, icon, clas
     secondary: 'bg-surface border border-line text-ink hover:bg-hover active:bg-[#eae8e3] shadow-xs',
     ghost: 'text-ink hover:bg-hover',
     danger: 'bg-surface border border-danger/30 text-danger hover:bg-dangersoft',
-    'accent-ghost': 'bg-accentsoft text-accent border border-accent/25 hover:bg-[#f8e5db]',
+    'accent-ghost': 'bg-accentsoft text-accent border border-accent/25 hover:bg-accent/15',
   };
   return (
     <button className={cx(base, sizes[size], variants[variant], className)} disabled={disabled || loading} {...rest}>
@@ -221,7 +221,7 @@ export function Avatar({ name, color, size = 32 }: { name: string; color?: strin
   return (
     <span
       className="inline-flex items-center justify-center rounded-full text-white font-semibold"
-      style={{ width: size, height: size, background: color ?? '#D97757', fontSize: size * 0.38 }}
+      style={{ width: size, height: size, background: color ?? '#6244C5', fontSize: size * 0.38 }}
       aria-hidden="true"
     >
       {initials(name)}

@@ -14,7 +14,7 @@ export default function Settings() {
   const usage = useApi<any>('/api/usage');
   const plans = useApi<{ plans: any[] }>('/api/plans');
 
-  const [profile, setProfile] = useState({ displayName: user?.displayName ?? '', avatarColor: user?.avatarColor ?? '#D97757' });
+  const [profile, setProfile] = useState({ displayName: user?.displayName ?? '', avatarColor: user?.avatarColor ?? '#6244C5' });
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
   const [busy, setBusy] = useState(false);
 
@@ -41,7 +41,7 @@ export default function Settings() {
     } finally { setBusy(false); }
   };
 
-  const colors = ['#D97757', '#39845A', '#4A6FA5', '#7C5A47', '#B07D2B', '#77756F'];
+  const colors = ['#6244C5', '#39845A', '#4A6FA5', '#7C5A47', '#B07D2B', '#77756F'];
 
   return (
     <div>
