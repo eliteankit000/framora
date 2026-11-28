@@ -1,0 +1,117 @@
+name: FRAMORA Backend CI & Security Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-pg16-redis:
+    name: Backend + PostgreSQL 16 + Redis 7
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_root_password_32ch!
+          POSTGRES_DB: framora_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d framora_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      NODE_ENV: test
+      VISTOON_TEST_ISOLATED: '1'
+      PLANNER_ALLOW_DETERMINISTIC: 'true'
+      REDIS_URL: redis://127.0.0.1:6379
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: ci_postgres_root_password_32ch!
+      PGDATABASE: framora_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: |
+          for f in $(ls -1 server/migrations/*.sql | sort); do
+            echo "Applying $f"
+            PGPASSWORD=$PGPASSWORD psql -h 127.0.0.1 -U postgres -d framora_ci -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - run: npm run build
+      - run: npm run test:security
+      - run: |
+          for suite in \
+            tests/pg-client-worker.test.ts \
+            tests/migration-011.test.ts \
+            tests/database-transaction-rls.test.ts \
+            tests/audit-remediation.test.ts \
+            tests/mvp-launch-blockers.test.ts \
+            tests/launch-e2e-reliability.test.ts \
+            tests/razorpay-sandbox.test.ts \
+            tests/env-schema.test.ts \
+            tests/r1-backend-security-e2e.test.ts \
+            tests/r1-db-contract-pg16.test.ts
+          do
+            echo "=== $suite ==="
+            npx tsx --test "$suite"
+          done
+      - run: npm audit --omit=dev --audit-level=high || true
+
+  postgres-17-migration-matrix:
+    name: PostgreSQL 17 Clean & Upgrade Migration Check
+    runs-on: ubuntu-latest
+    services:
+      postgres17:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_pg17_root_password_32ch!
+          POSTGRES_DB: framora_clean
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d framora_clean"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify clean 001..latest on PG 17
+        env:
+          PGPASSWORD: ci_pg17_root_password_32ch!
+        run: |
+          for f in $(ls -1 server/migrations/*.sql | sort); do
+            psql -h 127.0.0.1 -U postgres -d framora_clean -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Verify 001..017 upgrade -> post-017 migrations with seeded historical rows on PG 17
+        env:
+          PGPASSWORD: ci_pg17_root_password_32ch!
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE framora_upgrade;"
+          for f in server/migrations/00*.sql server/migrations/01*.sql; do
+            psql -h 127.0.0.1 -U postgres -d framora_upgrade -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql -h 127.0.0.1 -U postgres -d framora_upgrade -v ON_ERROR_STOP=1 -c "
+            INSERT INTO users (id, email, password_hash, display_name, role, email_verified)
+            VALUES ('usr_up_1', 'up@example.test', 'h', 'Upgrade', 'user', TRUE);
+          "

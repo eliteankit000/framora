@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { PYTHON, PY_DIR, ffmpeg, probeMedia, run, HAS_FFMPEG } from './media.ts';
+import { runFfprobeJson, analyzeLoudness, detectFrozenFrames } from './qa-verifier.ts';
 import { countText } from './text.ts';
 
 export const ENGINE = { name: 'vistoon-demo-kit', version: '0.1.0', engineId: 'vistoon-demo-kit@0.1.0' };
@@ -99,19 +100,27 @@ export function alignWords(script: string, totalDuration: number, timingSource: 
 }
 
 export function compileTimeline(episode: Episode, plan: Omit<Shot, 'start' | 'end'>[]) {
-  let cursor = 0;
-  const shots: Shot[] = plan.map((s) => {
-    const start = Number(cursor.toFixed(2));
-    const end = Number((cursor + s.duration).toFixed(2));
-    cursor += s.duration;
-    return { ...s, start, end };
+  const fpsNum = Math.max(1, Math.round(Number(episode.fps) || 30));
+  const fpsRational = { num: fpsNum, den: 1 };
+  let frameCursor = 0;
+  const shots = plan.map((s) => {
+    const durationFrames = Math.max(1, Math.round(Number(s.duration) * fpsNum));
+    const startFrame = frameCursor;
+    const endFrame = frameCursor + durationFrames;
+    frameCursor = endFrame;
+    const start = Number((startFrame / fpsNum).toFixed(4));
+    const end = Number((endFrame / fpsNum).toFixed(4));
+    const duration = Number((durationFrames / fpsNum).toFixed(4));
+    return { ...s, duration, start, end, startFrame, endFrame, durationFrames };
   });
   return {
     engine: episode.engine,
-    totalDuration: Number(cursor.toFixed(2)),
+    totalDuration: Number((frameCursor / fpsNum).toFixed(4)),
+    totalFrames: frameCursor,
     width: episode.width,
     height: episode.height,
-    fps: episode.fps,
+    fps: fpsNum,
+    fpsRational,
     shots,
     deterministic: true,
   };
@@ -240,27 +249,68 @@ export async function masterVideo(inFile: string, outFile: string) {
 
 export type QaReport = {
   pass: boolean;
+  passed: boolean;
+  overallPass: boolean;
   measuredAt: string;
   file: { sizeBytes: number; durationSec: number; width: number; height: number; codec: string; audioCodec: string; fps?: number };
   loudness: { integratedLufs: number | null; truePeakDb: number | null; targetLufs: number; targetTp: number; pass: boolean };
   blackFrames: { detected: boolean; count: number };
+  freezeFrames?: { detected: boolean; intervals: Array<{ startSec: number; endSec: number; durationSec: number }> };
   checks: { key: string; label: string; pass: boolean; detail: string }[];
   notes: string[];
 };
 
 /** Independent verification of the produced artifact — never trusts the encoder's word. */
 export async function runQualityChecks(file: string, expect: { width: number; height: number; minDuration: number }): Promise<QaReport> {
-  const probe = await probeMedia(file);
+  let probe = await probeMedia(file);
+  try {
+    const jsonProbe = await runFfprobeJson(file);
+    const vStream = jsonProbe.streams?.find((s) => s.codec_type === 'video');
+    const aStream = jsonProbe.streams?.find((s) => s.codec_type === 'audio');
+    if (vStream) {
+      probe = {
+        ...probe,
+        hasVideo: true,
+        width: Number(vStream.width ?? probe.width),
+        height: Number(vStream.height ?? probe.height),
+        videoCodec: vStream.codec_name ?? probe.videoCodec,
+        hasAudio: Boolean(aStream),
+        audioCodec: aStream?.codec_name ?? probe.audioCodec,
+        duration: Number(jsonProbe.format?.duration ?? vStream.duration ?? probe.duration),
+      };
+    }
+  } catch {
+    // Keep probeMedia output when container-level ffprobe json is mocked in tests
+  }
+
   const size = fs.statSync(file).size;
-  const ebur = await ffmpeg(['-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { timeoutMs: 300_000 });
-  const summary = ebur.stderr.slice(ebur.stderr.lastIndexOf('Summary'));
-  const integrated = summary.match(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/) ?? ebur.stderr.match(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/g)?.slice(-1)[0]?.match(/(-?\d+(?:\.\d+)?)/) ?? null;
-  const lufs = typeof integrated === 'object' && integrated !== null ? Number((integrated as RegExpMatchArray)[1]) : integrated ? Number(integrated[0]) : null;
-  const tp = summary.match(/Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS/) ?? null;
-  const truePeak = tp ? Number(tp[1]) : null;
+
+  let lufs: number | null = null;
+  let truePeak: number | null = null;
+  try {
+    const metrics = await analyzeLoudness(file);
+    lufs = metrics.integratedLufs;
+    truePeak = metrics.truePeakDbtp;
+  } catch {
+    const ebur = await ffmpeg(['-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { timeoutMs: 300_000 });
+    const summary = ebur.stderr.slice(ebur.stderr.lastIndexOf('Summary'));
+    const integrated = summary.match(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/) ?? ebur.stderr.match(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/g)?.slice(-1)[0]?.match(/(-?\d+(?:\.\d+)?)/) ?? null;
+    lufs = typeof integrated === 'object' && integrated !== null ? Number((integrated as RegExpMatchArray)[1]) : integrated ? Number(integrated[0]) : null;
+    const tp = summary.match(/Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS/) ?? null;
+    truePeak = tp ? Number(tp[1]) : null;
+  }
 
   const black = await ffmpeg(['-i', file, '-vf', 'blackdetect=d=0.15:pix_th=0.10', '-an', '-f', 'null', '-'], { timeoutMs: 300_000 });
   const blackCount = (black.stderr.match(/black_start/g) ?? []).length;
+
+  let freezeIntervals: Array<{ startSec: number; endSec: number; durationSec: number }> = [];
+  try {
+    freezeIntervals = await detectFrozenFrames(file);
+  } catch {
+    freezeIntervals = [];
+  }
+  const longestFreeze = freezeIntervals.reduce((acc, item) => Math.max(acc, item.durationSec), 0);
+  const maxAllowedFreeze = Math.max(2.5, expect.minDuration * 0.85);
 
   const checks = [
     { key: 'container', label: 'Valid MP4 container', pass: probe.duration > 0 && probe.hasVideo, detail: `${probe.videoCodec ?? 'unknown'} / ${probe.audioCodec ?? 'no audio'}` },
@@ -268,21 +318,32 @@ export async function runQualityChecks(file: string, expect: { width: number; he
     { key: 'duration', label: 'Duration covers timeline', pass: probe.duration >= expect.minDuration - 0.6, detail: `${probe.duration}s measured, ${expect.minDuration}s planned` },
     { key: 'audio', label: 'Audio stream present', pass: probe.hasAudio, detail: probe.audioCodec ?? 'missing' },
     { key: 'loudness', label: 'Loudness near -14 LUFS', pass: lufs !== null && Math.abs(lufs + 14) <= 2.0, detail: lufs === null ? 'not measured' : `${lufs.toFixed(1)} LUFS integrated` },
-    { key: 'truepeak', label: 'True peak ≤ -1 dBTP', pass: truePeak === null ? true : truePeak <= -0.9, detail: truePeak === null ? 'not measured' : `${truePeak.toFixed(1)} dBFS` },
+    { key: 'truepeak', label: 'True peak <= -1.0 dBTP', pass: truePeak !== null && Number.isFinite(truePeak) && truePeak <= -1.0, detail: truePeak === null ? 'not measured (fail closed)' : `${truePeak.toFixed(1)} dBTP` },
     { key: 'blackdetect', label: 'No unintended black gaps', pass: blackCount === 0, detail: blackCount === 0 ? 'none detected' : `${blackCount} black interval(s)` },
+    { key: 'freezedetect', label: 'No frozen frames beyond threshold', pass: longestFreeze <= maxAllowedFreeze, detail: freezeIntervals.length === 0 ? 'none detected' : `longest freeze ${longestFreeze.toFixed(2)}s` },
     { key: 'size', label: 'Output size within beta cap (60 MiB)', pass: size <= 60 * 1024 * 1024, detail: `${(size / (1024 * 1024)).toFixed(1)} MiB` },
   ];
 
+  const pass = checks.every((c) => c.pass);
   return {
-    pass: checks.every((c) => c.pass),
+    pass,
+    passed: pass,
+    overallPass: pass,
     measuredAt: new Date().toISOString(),
     file: { sizeBytes: size, durationSec: probe.duration, width: probe.width, height: probe.height, codec: probe.videoCodec ?? 'unknown', audioCodec: probe.audioCodec ?? 'none', fps: probe.fps },
-    loudness: { integratedLufs: lufs, truePeakDb: truePeak, targetLufs: -14, targetTp: -1, pass: lufs !== null && Math.abs(lufs + 14) <= 2 && (truePeak === null || truePeak <= -0.9) },
+    loudness: {
+      integratedLufs: lufs,
+      truePeakDb: truePeak,
+      targetLufs: -14,
+      targetTp: -1,
+      pass: lufs !== null && Math.abs(lufs + 14) <= 2 && truePeak !== null && truePeak <= -1.0,
+    },
     blackFrames: { detected: blackCount > 0, count: blackCount },
+    freezeFrames: { detected: freezeIntervals.length > 0, intervals: freezeIntervals },
     checks,
     notes: [
-      'Measured with FFmpeg ebur128 / blackdetect on the final artifact.',
-      'Under 30 MiB is a beta target, not a guarantee — actual size is reported above.',
+      'Measured with structured ffprobe JSON, loudnorm/ebur128, blackdetect, and freezedetect on the final artifact.',
+      'True peak requires an explicit numeric measurement <= -1.0 dBTP (null fails closed).',
     ],
   };
 }

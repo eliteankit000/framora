@@ -81,75 +81,121 @@ test.after(async () => {
   if (typeof (db as any).close === 'function') (db as any).close();
 });
 
-test('Workstream A: Immutable plan revisions, hash-bound approval, and autoApprove bypass block', () => {
-  const r1 = createPlanRevision({
+test('Workstream A: Immutable plan revisions, hash-bound approval, and autoApprove bypass block', async () => {
+  const ts = new Date().toISOString();
+  const scriptId = `scr_mvp_${Date.now()}`;
+  const styleId = `sty_mvp_${Date.now()}`;
+  db.prepare(
+    `INSERT INTO scripts (id, project_id, user_id, title, content, language, format, target_type, target_count, actual_count, count_pass, correction_rounds, score, score_report, version, created_at, updated_at)
+     VALUES (?, ?, ?, 'MVP Script', 'Ten clear test words for immutable production plan revision approval.', 'en', 'short', 'words', 10, 10, 1, 0, 90, '{}', 1, ?, ?)`,
+  ).run(scriptId, projectAId, userAId, ts, ts);
+  db.prepare(
+    `INSERT INTO animation_styles (id, name, slug, category, description, capabilities, ratios, resolutions, example_status, status, version, evidence, tags, created_at, updated_at)
+     VALUES (?, 'MVP Style', ?, '2d', 'Test', '[]', '["9:16","16:9"]', '["1080x1920","1920x1080"]', 'placeholder', 'published', 1, '[]', '[]', ?, ?)`,
+  ).run(styleId, `mvp-sty-${Date.now()}`, ts, ts);
+
+  // Setup draft cannot be approved directly
+  const rDraft = await createPlanRevision({
     projectId: projectAId,
     ownerUserId: userAId,
-    scriptId: null,
-    styleId: null,
+    scriptId,
+    styleId,
     referenceProfileId: null,
     voiceoverAssetId: null,
     aspectRatio: '9:16',
     resolution: '1080x1920',
+    revisionStage: 'setup_draft',
+    planSchemaVersion: 2,
   });
-  assert.equal(r1.revision.revision_number, 1);
+  await assert.rejects(
+    () =>
+      approvePlanRevision({
+        projectId: projectAId,
+        userId: userAId,
+        userEmail: 'a@example.test',
+        planRevisionId: rDraft.revision.id,
+        planHash: rDraft.revision.content_hash,
+      }),
+    (err: any) => err instanceof PlanAuthorizationError && err.status === 409,
+  );
+
+  const contract = { rendererVersion: 'vistoon-demo-kit@0.1.0', fpsRational: { num: 30, den: 1 }, width: 1080, height: 1920, aspectRatio: '9:16' };
+  const r1 = await createPlanRevision({
+    projectId: projectAId,
+    ownerUserId: userAId,
+    scriptId,
+    styleId,
+    referenceProfileId: null,
+    voiceoverAssetId: null,
+    aspectRatio: '9:16',
+    resolution: '1080x1920',
+    revisionStage: 'final_storyboard',
+    planSchemaVersion: 2,
+    storyboardChecksum: 'a'.repeat(64),
+    timelineChecksum: 'b'.repeat(64),
+    rendererContract: contract,
+  });
+  assert.equal(r1.revision.revision_number, 2);
   assert.match(r1.revision.content_hash, /^[a-f0-9]{64}$/);
 
   // Unapproved render fails closed
-  assert.throws(
-    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId }),
+  await assert.rejects(
+    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId, planRevisionId: r1.revision.id, planHash: r1.revision.content_hash }),
     (err: any) => err instanceof PlanAuthorizationError && err.status === 409,
   );
 
   // Cross-tenant approval fails
-  assert.throws(
-    () => approvePlanRevision({
-      projectId: projectAId,
-      userId: userBId,
-      userEmail: 'b@example.test',
-      planRevisionId: r1.revision.id,
-      planHash: r1.revision.content_hash,
-    }),
+  await assert.rejects(
+    () =>
+      approvePlanRevision({
+        projectId: projectAId,
+        userId: userBId,
+        userEmail: 'b@example.test',
+        planRevisionId: r1.revision.id,
+        planHash: r1.revision.content_hash,
+      }),
     (err: any) => err instanceof PlanAuthorizationError && err.status === 404,
   );
 
   // Hash mismatch fails
-  assert.throws(
-    () => approvePlanRevision({
-      projectId: projectAId,
-      userId: userAId,
-      userEmail: 'a@example.test',
-      planRevisionId: r1.revision.id,
-      planHash: '0'.repeat(64),
-    }),
-    /hash mismatch/,
+  await assert.rejects(
+    () =>
+      approvePlanRevision({
+        projectId: projectAId,
+        userId: userAId,
+        userEmail: 'a@example.test',
+        planRevisionId: r1.revision.id,
+        planHash: '0'.repeat(64),
+      }),
+    /hash mismatch/i,
   );
 
   // Exact revision + hash approval succeeds
-  const apr1 = approvePlanRevision({
+  const apr1 = (await approvePlanRevision({
     projectId: projectAId,
     userId: userAId,
     userEmail: 'a@example.test',
     planRevisionId: r1.revision.id,
     planHash: r1.revision.content_hash,
     note: 'Looks good',
-  }) as any;
+  })) as any;
   assert.equal(apr1.approval_status, 'approved');
 
   // Duplicate approval rejected
-  assert.throws(
-    () => approvePlanRevision({
-      projectId: projectAId,
-      userId: userAId,
-      userEmail: 'a@example.test',
-      planRevisionId: r1.revision.id,
-      planHash: r1.revision.content_hash,
-    }),
-    /already approved/,
+  await assert.rejects(
+    () =>
+      approvePlanRevision({
+        projectId: projectAId,
+        userId: userAId,
+        userEmail: 'a@example.test',
+        planRevisionId: r1.revision.id,
+        planHash: r1.revision.content_hash,
+      }),
+    /already approved/i,
   );
 
   // Exact revision + hash authorizes render
-  const auth1 = authorizeRenderFromApprovedPlan({
+  const auth1 = await authorizeRenderFromApprovedPlan({
     projectId: projectAId,
     userId: userAId,
     planRevisionId: r1.revision.id,
@@ -157,27 +203,32 @@ test('Workstream A: Immutable plan revisions, hash-bound approval, and autoAppro
   });
   assert.equal(auth1.planRevisionId, r1.revision.id);
 
-  // Plan modification creates rev 2 and invalidates rev 1 approval
-  const r2 = createPlanRevision({
+  // Plan modification creates rev 3 and invalidates rev 2 approval
+  const r2 = await createPlanRevision({
     projectId: projectAId,
     ownerUserId: userAId,
-    scriptId: null,
-    styleId: null,
+    scriptId,
+    styleId,
     referenceProfileId: null,
     voiceoverAssetId: null,
     aspectRatio: '16:9',
     resolution: '1920x1080',
+    revisionStage: 'final_storyboard',
+    planSchemaVersion: 2,
+    storyboardChecksum: 'c'.repeat(64),
+    timelineChecksum: 'd'.repeat(64),
+    rendererContract: { ...contract, aspectRatio: '16:9', width: 1920, height: 1080 },
   });
-  assert.equal(r2.revision.revision_number, 2);
+  assert.equal(r2.revision.revision_number, 3);
   assert.notEqual(r2.revision.content_hash, r1.revision.content_hash);
 
   // Outdated rev 1 or unapproved rev 2 cannot render
-  assert.throws(
-    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId, planRevisionId: r1.revision.id }),
-    /outdated/,
+  await assert.rejects(
+    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId, planRevisionId: r1.revision.id, planHash: r1.revision.content_hash }),
+    /outdated/i,
   );
-  assert.throws(
-    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId, planRevisionId: r2.revision.id }),
+  await assert.rejects(
+    () => authorizeRenderFromApprovedPlan({ projectId: projectAId, userId: userAId, planRevisionId: r2.revision.id, planHash: r2.revision.content_hash }),
     /Explicit approval/,
   );
 });
@@ -213,18 +264,18 @@ test('Workstream B: Email verification enforcement blocks unverified mutations w
   }
 });
 
-test('Workstream C: Transactional credit ledger (monthly-first, idempotency, negative-balance block, release/settle)', () => {
-  const gTopup = grantCredits({ userId: userAId, lotType: 'topup', credits: 100, idempotencyKey: 'topup-1' });
-  const gMonthly = grantCredits({ userId: userAId, lotType: 'monthly', credits: 40, idempotencyKey: 'monthly-1' });
+test('Workstream C: Transactional credit ledger (monthly-first, idempotency, negative-balance block, release/settle)', async () => {
+  const gTopup = await grantCredits({ userId: userAId, lotType: 'topup', credits: 100, idempotencyKey: 'topup-1' });
+  const gMonthly = await grantCredits({ userId: userAId, lotType: 'monthly', credits: 40, idempotencyKey: 'monthly-1' });
   assert.equal(gTopup.deduplicated, false);
   assert.equal(gMonthly.deduplicated, false);
 
   // Duplicate grant deduplicates
-  const gDupe = grantCredits({ userId: userAId, lotType: 'monthly', credits: 40, idempotencyKey: 'monthly-1' });
+  const gDupe = await grantCredits({ userId: userAId, lotType: 'monthly', credits: 40, idempotencyKey: 'monthly-1' });
   assert.equal(gDupe.deduplicated, true);
 
   // Reserve 60 credits: must take 40 from monthly first, 20 from topup
-  const res1 = reserveCredits({
+  const res1 = await reserveCredits({
     userId: userAId,
     operationType: 'render',
     operationId: 'job_test_1',
@@ -232,16 +283,16 @@ test('Workstream C: Transactional credit ledger (monthly-first, idempotency, neg
     idempotencyKey: 'res-job-1',
   });
   assert.equal(res1.deduplicated, false);
-  const allocs = typeof res1.reservation.lot_allocations === 'string'
-    ? JSON.parse(res1.reservation.lot_allocations)
-    : res1.reservation.lot_allocations;
+  const allocs = typeof res1.reservation!.lot_allocations === 'string'
+    ? JSON.parse(res1.reservation!.lot_allocations)
+    : res1.reservation!.lot_allocations;
   assert.equal(allocs[0].lotType, 'monthly');
   assert.equal(allocs[0].amount, 40);
   assert.equal(allocs[1].lotType, 'topup');
   assert.equal(allocs[1].amount, 20);
 
   // Duplicate reservation deduplicates
-  const resDupe = reserveCredits({
+  const resDupe = await reserveCredits({
     userId: userAId,
     operationType: 'render',
     operationId: 'job_test_1',
@@ -251,29 +302,41 @@ test('Workstream C: Transactional credit ledger (monthly-first, idempotency, neg
   assert.equal(resDupe.deduplicated, true);
 
   // Negative balance prevented (80 remaining, request 90)
-  assert.throws(
+  await assert.rejects(
     () => reserveCredits({ userId: userAId, operationType: 'render', operationId: 'job_over', credits: 90, idempotencyKey: 'res-over' }),
     InsufficientCreditsError,
   );
 
   // Release restores 60 credits back to available
-  releaseReservation({ reservationId: res1.reservation.id, userId: userAId, idempotencyKey: 'rel-1' });
+  await releaseReservation({ reservationId: res1.reservation!.id, userId: userAId, idempotencyKey: 'rel-1' });
   const accAfterRelease = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userAId) as any;
   assert.equal(accAfterRelease.available_balance, 140);
   assert.equal(accAfterRelease.reserved_balance, 0);
 
-  // Reserve and settle 25 credits
-  const res2 = reserveCredits({
+  // Reserve and settle 25 credits (plus partial settle test: reserve 15, settle 10 -> 5 released back)
+  const res2 = await reserveCredits({
     userId: userAId,
     operationType: 'render',
     operationId: 'job_test_2',
     credits: 25,
     idempotencyKey: 'res-job-2',
   });
-  settleReservation({ reservationId: res2.reservation.id, userId: userAId, idempotencyKey: 'set-2' });
+  await settleReservation({ reservationId: res2.reservation!.id, userId: userAId, idempotencyKey: 'set-2' });
   const accAfterSettle = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userAId) as any;
   assert.equal(accAfterSettle.available_balance, 115);
   assert.equal(accAfterSettle.reserved_balance, 0);
+
+  const res3 = await reserveCredits({
+    userId: userAId,
+    operationType: 'render',
+    operationId: 'job_test_3',
+    credits: 15,
+    idempotencyKey: 'res-job-3',
+  });
+  await settleReservation({ reservationId: res3.reservation!.id, userId: userAId, idempotencyKey: 'set-3', settledCredits: 10 });
+  const accAfterPartial = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userAId) as any;
+  assert.equal(accAfterPartial.available_balance, 105);
+  assert.equal(accAfterPartial.reserved_balance, 0);
 });
 
 test('Workstream D: Distributed rate limiter fails closed in production without Redis or on Redis error', async () => {

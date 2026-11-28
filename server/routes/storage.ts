@@ -1,14 +1,25 @@
-import { Router, type Request, type Response, type NextFunction } from 'express';
-import multer from 'multer';
+import { Router } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { db, now, uid, STORAGE_DIR, getSetting } from '../db.ts';
-import { requireAuth, requireVerifiedEmail, ownedOr404 } from '../lib/auth.ts';
+import multer from 'multer';
+import { STORAGE_DIR, uid, withTransaction } from '../db.ts';
+import { requireAuth, requireVerifiedEmail } from '../lib/auth.ts';
 import { sniffMime } from '../lib/media.ts';
 import { scanBufferForMalware } from '../lib/malware-scanner.ts';
-import { cleanOrphanAssets } from '../lib/media-probe-worker.ts';
+import { cleanOrphanAssets, resolveContainedStoragePath } from '../lib/media-probe-worker.ts';
 import { getStorageProvider, type MultipartPartInput } from '../lib/storage/index.ts';
+import { sha256Hex } from '../lib/canonical-hash.ts';
+import {
+  abortUploadReservationTx,
+  cleanupExpiredUploadReservations,
+  completeUploadReservationTx,
+  createUploadReservationTx,
+  getUploadReservationTx,
+  mapUploadKindToAssetKind,
+  updateUploadProgressTx,
+  UploadQuotaError,
+} from '../lib/upload-reservations.ts';
 
 export const storageRouter = Router();
 storageRouter.use(requireAuth);
@@ -76,30 +87,18 @@ export function verifySignedAssetUrl(assetId: string, userId: string, expStr: st
   }
 }
 
-interface UploadTicket {
-  id: string;
-  assetId: string;
-  userId: string;
-  kind: 'script' | 'voiceover' | 'broll' | 'reference_image' | 'reference_video' | 'other';
-  filename: string;
-  originalName: string;
-  expectedSize: number;
-  receivedSize: number;
-  mimeType: string;
-  projectId?: string | null;
-  conversationId?: string | null;
-  storageKey: string;
-  uploadId: string;
-  chunkSize: number;
-  parts: Map<number, { partNumber: number; etag: string }>;
-  scratchPath?: string; // local staging fallback
-  expiresAt: number;
+async function isUploadsEnabledTx(tx: { get<T = any>(sql: string, params?: unknown[]): Promise<T | undefined> }): Promise<boolean> {
+  const row = await tx.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'uploads_disabled'`);
+  return row?.value !== 'true';
 }
 
-const activeTickets = new Map<string, UploadTicket>();
-
-function requireUploadsEnabled(_req: Request, res: Response, next: NextFunction) {
-  if (getSetting('uploadsEnabled', 'true') === 'false') {
+async function requireUploadsEnabled(req: any, res: any, next: any) {
+  const userId = req.user?.id ?? null;
+  const enabled = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'check_uploads_enabled' },
+    (tx) => isUploadsEnabledTx(tx),
+  );
+  if (!enabled) {
     return res.status(503).json({ error: 'Uploads are temporarily disabled' });
   }
   return next();
@@ -107,56 +106,21 @@ function requireUploadsEnabled(_req: Request, res: Response, next: NextFunction)
 
 /**
  * 1. POST /api/storage/upload-intent
- * Pre-validates user quota atomically, file type, file size, and per-kind count limits.
- * Issues presigned multipart upload URLs and returns upload ticket with uploadUrl and confirmUrl.
+ * Atomically checks storage quota & persists durable upload reservation in PostgreSQL (no in-memory Map).
  */
 storageRouter.post('/storage/upload-intent', requireVerifiedEmail, requireUploadsEnabled, async (req, res) => {
+  const userId = req.user!.id;
   const { filename, size, mimeType, kind, conversationId, projectId } = req.body || {};
 
   if (!filename || typeof filename !== 'string') {
     return res.status(400).json({ error: 'Filename is required' });
   }
-  if (!size || typeof size !== 'number' || size <= 0) {
+  if (!size || typeof size !== 'number' || !Number.isFinite(size) || size <= 0) {
     return res.status(400).json({ error: 'Valid file size is required' });
   }
   const validKinds = ['script', 'voiceover', 'broll', 'reference_image', 'reference_video', 'other'];
   const uploadKind = validKinds.includes(kind) ? kind : 'other';
 
-  if (projectId) {
-    const proj = ownedOr404(db.prepare('SELECT id, user_id FROM projects WHERE id = ?').get(projectId) as any, req.user!.id);
-    if (!proj) return res.status(404).json({ error: 'Project not found' });
-  }
-  if (conversationId) {
-    const conv = ownedOr404(db.prepare('SELECT id, user_id FROM conversations WHERE id = ?').get(conversationId) as any, req.user!.id);
-    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
-  }
-
-  // 1. Quota guard: Compute committed storage + active reservations atomically for user
-  let currentTotal = 0;
-  let reservedTotal = 0;
-  try {
-    const quotaRow = db.prepare(`
-      SELECT COALESCE(SUM(size), 0) AS total_bytes 
-      FROM project_assets 
-      WHERE user_id = ?
-    `).get(req.user!.id) as any;
-    currentTotal = Number(quotaRow?.total_bytes || 0);
-
-    const resRow = db.prepare(`
-      SELECT COALESCE(SUM(expected_size), 0) AS reserved_bytes
-      FROM upload_reservations
-      WHERE user_id = ? AND expires_at > NOW()
-    `).get(req.user!.id) as any;
-    reservedTotal = Number(resRow?.reserved_bytes || 0);
-  } catch {}
-
-  if (currentTotal + reservedTotal + size > UPLOAD_LIMITS.totalUserQuota) {
-    return res.status(400).json({
-      error: 'Storage limit reached for your account (500MB limit). Please remove older uploads to attach more media.',
-    });
-  }
-
-  // 2. Kind-specific validation
   if (uploadKind === 'script') {
     const ext = path.extname(filename).toLowerCase();
     if (!UPLOAD_LIMITS.script.allowedExts.includes(ext)) {
@@ -183,66 +147,90 @@ storageRouter.post('/storage/upload-intent', requireVerifiedEmail, requireUpload
     }
   }
 
-  // 3. Initiate multipart upload on StorageProvider
   const ticketId = uid('tkt');
   const assetId = uid('ast');
-  const sanitizedName = filename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60);
+  const sanitizedName = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60) || 'upload.bin';
   const storageKey = `assets/${assetId}-${sanitizedName}`;
-  const effectiveMime = mimeType || 'application/octet-stream';
-  const chunkSize = 5 * 1024 * 1024; // 5MB standard chunk size for S3 multipart
+  const effectiveMime = typeof mimeType === 'string' && mimeType ? mimeType : 'application/octet-stream';
+  const chunkSize = 5 * 1024 * 1024;
   const totalParts = Math.max(1, Math.ceil(size / chunkSize));
+  const expiresAt = Date.now() + 30 * 60 * 1000;
 
-  const provider = getStorageProvider('api');
-  let uploadId = `mp_${ticketId}`;
-
+  // Validate project/conversation & quota in Tx1 before calling object storage network API.
   try {
-    const mpInit = await provider.createMultipartUpload(storageKey, effectiveMime);
-    uploadId = mpInit.uploadId;
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'validate_upload_intent' },
+      async (tx) => {
+        if (projectId) {
+          const proj = await tx.get<{ id: string }>(
+            `SELECT id FROM projects WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+            [projectId, userId],
+          );
+          if (!proj) throw Object.assign(new Error('Project not found'), { status: 404 });
+        }
+        if (conversationId) {
+          const conv = await tx.get<{ id: string }>(
+            `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+            [conversationId, userId],
+          );
+          if (!conv) throw Object.assign(new Error('Conversation not found'), { status: 404 });
+        }
+      },
+    );
   } catch (err: any) {
-    console.warn('[storage] createMultipartUpload fallback:', err.message);
+    if (err?.status === 404) return res.status(404).json({ error: err.message });
+    throw err;
   }
 
-  // Pre-generate presigned part URLs
-  const partUrls: Array<{ partNumber: number; url: string }> = [];
+  // Initiate multipart outside open DB transaction.
+  const provider = getStorageProvider('api');
+  let uploadId = `up_${ticketId}`;
+  const partUrls: { partNumber: number; url: string }[] = [];
+  let uploadMode: 'multipart' | 'direct_session' = 'direct_session';
   try {
-    for (let p = 1; p <= Math.min(totalParts, 20); p++) {
-      const url = await provider.getPresignedUploadPartUrl(storageKey, uploadId, p, 3600);
-      partUrls.push({ partNumber: p, url });
+    const mp = await provider.createMultipartUpload(storageKey, effectiveMime);
+    uploadId = mp.uploadId;
+    uploadMode = 'multipart';
+    for (let i = 1; i <= totalParts; i++) {
+      const partUrl = await provider.getPresignedUploadPartUrl(storageKey, uploadId, i, 1800);
+      partUrls.push({ partNumber: i, url: partUrl });
     }
-  } catch {}
+  } catch {
+    uploadMode = 'direct_session';
+  }
 
-  const tempDir = path.resolve(process.cwd(), 'storage', 'temp');
-  fs.mkdirSync(tempDir, { recursive: true });
-  const scratchPath = path.join(tempDir, `${ticketId}.part`);
-
-  const ticket: UploadTicket = {
-    id: ticketId,
-    assetId,
-    userId: req.user!.id,
-    kind: uploadKind as any,
-    filename: `${assetId}-${sanitizedName}`,
-    originalName: filename,
-    expectedSize: size,
-    receivedSize: 0,
-    mimeType: effectiveMime,
-    projectId: projectId || null,
-    conversationId: conversationId || null,
-    storageKey,
-    uploadId,
-    chunkSize,
-    parts: new Map(),
-    scratchPath,
-    expiresAt: Date.now() + 30 * 60 * 1000, // 30 min
-  };
-
-  activeTickets.set(ticketId, ticket);
-
+  // Persist reservation transactionally (locks user row for atomic quota enforcement).
   try {
-    db.prepare(`
-      INSERT INTO upload_reservations (id, user_id, expected_size, expires_at)
-      VALUES (?, ?, ?, ?)
-    `).run(ticketId, req.user!.id, size, new Date(ticket.expiresAt).toISOString());
-  } catch {}
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'persist_upload_reservation' },
+      (tx) =>
+        createUploadReservationTx(tx, {
+          ticketId,
+          userId,
+          assetId,
+          projectId: projectId || null,
+          conversationId: conversationId || null,
+          kind: uploadKind,
+          filename: sanitizedName,
+          originalName: filename,
+          expectedMime: effectiveMime,
+          expectedSize: size,
+          storageKey,
+          uploadId,
+          uploadMode,
+          expiresAt,
+          maxTotalStorageBytes: UPLOAD_LIMITS.totalUserQuota,
+        }),
+    );
+  } catch (err: any) {
+    if (uploadMode === 'multipart') {
+      await provider.abortMultipartUpload(storageKey, uploadId).catch(() => {});
+    }
+    if (err instanceof UploadQuotaError) {
+      return res.status(400).json({ error: err.message });
+    }
+    throw err;
+  }
 
   return res.status(201).json({
     ticketId,
@@ -253,28 +241,36 @@ storageRouter.post('/storage/upload-intent', requireVerifiedEmail, requireUpload
     uploadUrl: `/api/storage/upload-chunk/${ticketId}`,
     confirmUrl: `/api/storage/confirm-upload/${ticketId}`,
     statusUrl: `/api/storage/upload-status/${ticketId}`,
-    expiresAt: ticket.expiresAt,
+    expiresAt,
   });
 });
 
 /**
  * 2. PUT /api/storage/upload-chunk/:ticketId
- * Receives raw binary chunk or streaming data and appends to storage provider.
- * Supports resumption via Content-Range header or offset parameter.
+ * Durable chunk ingestion using PostgreSQL reservation state (NO DB lock held while streaming).
  */
-storageRouter.put('/storage/upload-chunk/:ticketId', requireVerifiedEmail, requireUploadsEnabled, (req, res) => {
-  const ticketId = req.params.ticketId as string;
-  const ticket = activeTickets.get(ticketId);
-  if (!ticket || ticket.userId !== req.user!.id) {
+storageRouter.put('/storage/upload-chunk/:ticketId', requireVerifiedEmail, requireUploadsEnabled, async (req, res) => {
+  const userId = req.user!.id;
+  const ticketId = String(req.params.ticketId);
+
+  const ticket = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'read_upload_ticket_for_chunk' },
+    (tx) => getUploadReservationTx(tx, ticketId, userId),
+  );
+  if (!ticket) {
     return res.status(404).json({ error: 'Upload ticket not found or expired' });
   }
-
-  if (Date.now() > ticket.expiresAt) {
-    activeTickets.delete(ticket.id);
-    try {
-      db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id);
-    } catch {}
-    if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
+  if (ticket.status === 'completed') {
+    return res.status(409).json({ error: 'Upload ticket has already been finalized' });
+  }
+  if (Date.now() > ticket.expiresAt || ticket.status === 'expired' || ticket.status === 'aborted') {
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'expire_upload_ticket' },
+      (tx) => abortUploadReservationTx(tx, ticket, 'expired'),
+    );
+    if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
+      try { fs.unlinkSync(ticket.scratchPath); } catch {}
+    }
     return res.status(410).json({ error: 'Upload ticket has expired' });
   }
 
@@ -299,127 +295,147 @@ storageRouter.put('/storage/upload-chunk/:ticketId', requireVerifiedEmail, requi
     });
   }
 
-  const chunks: Buffer[] = [];
-  req.on('data', (c) => {
-    chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-  });
-
-  req.on('end', async () => {
-    try {
-      const chunkBuffer = Buffer.concat(chunks);
-      const provider = getStorageProvider('api');
-
-      // Append to scratch copy for fallback/legacy compatibility
-      if (ticket.scratchPath) {
-        fs.appendFileSync(ticket.scratchPath, chunkBuffer);
-      }
-
-      // Compute partNumber based on chunk offset
-      const partNumber = Math.floor(startOffset / ticket.chunkSize) + 1;
-      let etag = `chunk_${partNumber}`;
-
-      try {
-        const partRes = await provider.uploadPart(ticket.storageKey, ticket.uploadId, partNumber, chunkBuffer);
-        etag = partRes.etag;
-      } catch (err: any) {
-        // If provider does not support direct uploadPart, scratch buffer fallback handles it
-      }
-
-      ticket.parts.set(partNumber, { partNumber, etag });
-      ticket.receivedSize = startOffset + chunkBuffer.length;
-
-      const actualSize = ticket.scratchPath && fs.existsSync(ticket.scratchPath)
-        ? fs.statSync(ticket.scratchPath).size
-        : ticket.receivedSize;
-
-      return res.json({
-        receivedBytes: actualSize,
-        expectedSize: ticket.expectedSize,
-        complete: actualSize >= ticket.expectedSize,
+  // Stream incoming HTTP payload OUTSIDE any DB transaction
+  let incomingBuf: Buffer;
+  try {
+    incomingBuf = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const hardCap = ticket.expectedSize + 64 * 1024;
+      req.on('data', (c) => {
+        const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+        total += buf.length;
+        if (currentSize + total > hardCap) {
+          req.destroy(new Error('Chunk exceeds declared upload size'));
+          return;
+        }
+        chunks.push(buf);
       });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'Failed to write upload chunk: ' + err.message });
-    }
-  });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: `Failed to receive upload chunk: ${err?.message ?? 'stream error'}` });
+  }
 
-  req.on('error', (err) => {
-    return res.status(500).json({ error: 'Stream error during chunk upload: ' + err.message });
+  fs.mkdirSync(path.dirname(ticket.scratchPath), { recursive: true });
+  if (startOffset === 0 && !fs.existsSync(ticket.scratchPath)) {
+    fs.writeFileSync(ticket.scratchPath, incomingBuf);
+  } else {
+    const fd = fs.openSync(ticket.scratchPath, fs.existsSync(ticket.scratchPath) ? 'r+' : 'w+');
+    try {
+      fs.writeSync(fd, incomingBuf, 0, incomingBuf.length, startOffset);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  const actualSize = fs.statSync(ticket.scratchPath).size;
+  const parts = [...ticket.parts];
+
+  if (actualSize >= ticket.expectedSize || incomingBuf.length === ticket.expectedSize) {
+    try {
+      const provider = getStorageProvider('api');
+      const uploadedPart = await provider.uploadPart(ticket.storageKey, ticket.uploadId, 1, fs.readFileSync(ticket.scratchPath));
+      const idx = parts.findIndex((p) => p.partNumber === 1);
+      if (idx >= 0) parts[idx] = { partNumber: uploadedPart.partNumber, etag: uploadedPart.etag };
+      else parts.push({ partNumber: uploadedPart.partNumber, etag: uploadedPart.etag });
+    } catch {
+      // uploadFromFile fallback happens at confirm-upload
+    }
+  }
+
+  // Short Tx2 to persist durable uploaded offset & part ETags in PostgreSQL
+  await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'update_upload_progress' },
+    (tx) => updateUploadProgressTx(tx, ticket, actualSize, parts),
+  );
+
+  return res.json({
+    receivedBytes: actualSize,
+    expectedSize: ticket.expectedSize,
+    complete: actualSize >= ticket.expectedSize,
   });
 });
 
-/**
- * GET /api/storage/upload-status/:ticketId
- * Allows client to inspect received bytes for resumable upload recovery.
- */
-storageRouter.get('/storage/upload-status/:ticketId', (req, res) => {
-  const ticketId = req.params.ticketId as string;
-  const ticket = activeTickets.get(ticketId);
-  if (!ticket || ticket.userId !== req.user!.id) {
+storageRouter.get('/storage/upload-status/:ticketId', async (req, res) => {
+  const userId = req.user!.id;
+  const ticketId = String(req.params.ticketId);
+  const ticket = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'get_upload_status' },
+    (tx) => getUploadReservationTx(tx, ticketId, userId),
+  );
+  if (!ticket) {
     return res.status(404).json({ error: 'Upload ticket not found or expired' });
   }
   const currentSize = ticket.scratchPath && fs.existsSync(ticket.scratchPath)
     ? fs.statSync(ticket.scratchPath).size
     : ticket.receivedSize;
+
   return res.json({
     ticketId,
+    status: ticket.status,
     receivedBytes: currentSize,
     expectedSize: ticket.expectedSize,
-    complete: currentSize >= ticket.expectedSize,
+    complete: currentSize >= ticket.expectedSize || ticket.status === 'completed',
     expiresAt: ticket.expiresAt,
   });
 });
 
 /**
  * 3. POST /api/storage/confirm-upload/:ticketId
- * Finalizes upload:
- * - Completes multipart upload if needed.
- * - Performs HEAD request to verify actual size > 0 in storage.
- * - Performs small ranged GET to sniff magic bytes and detect spoofed content.
- * - Extracts script text safely if text/markdown.
- * - NEVER executes ffprobe or ffmpeg in API process.
- * - Marks media assets "processing" and enqueues probe job for background worker.
+ * Finalizes multipart upload, verifies magic bytes + malware scan outside DB locks,
+ * then commits final project_assets + asset_scan_results + media_probe_jobs atomically.
  */
 storageRouter.post('/storage/confirm-upload/:ticketId', requireVerifiedEmail, requireUploadsEnabled, async (req, res) => {
-  const ticketId = req.params.ticketId as string;
-  const ticket = activeTickets.get(ticketId);
-  if (!ticket || ticket.userId !== req.user!.id) {
+  const userId = req.user!.id;
+  const ticketId = String(req.params.ticketId);
+
+  const ticket = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'read_upload_ticket_for_confirm' },
+    (tx) => getUploadReservationTx(tx, ticketId, userId),
+  );
+  if (!ticket) {
     return res.status(404).json({ error: 'Upload ticket not found or expired' });
+  }
+  if (ticket.status === 'completed') {
+    return res.status(409).json({ error: 'Upload ticket already confirmed' });
+  }
+  if (Date.now() > ticket.expiresAt || ticket.status === 'expired' || ticket.status === 'aborted') {
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'expire_upload_on_confirm' },
+      (tx) => abortUploadReservationTx(tx, ticket, 'expired'),
+    );
+    return res.status(410).json({ error: 'Upload ticket has expired' });
   }
 
   const provider = getStorageProvider('api');
-
-  // Complete multipart upload if parts were uploaded
   const clientParts = Array.isArray(req.body?.parts) ? (req.body.parts as MultipartPartInput[]) : null;
-  const partsToComplete: MultipartPartInput[] = clientParts || Array.from(ticket.parts.values());
+  const partsToComplete: MultipartPartInput[] = clientParts || ticket.parts;
 
   if (partsToComplete.length > 0) {
     try {
       await provider.completeMultipartUpload(ticket.storageKey, ticket.uploadId, partsToComplete);
-    } catch (err: any) {
-      console.warn('[storage] completeMultipartUpload note:', err.message);
-      // Fallback: if scratch file exists, upload full file
+    } catch {
       if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
-        await provider.uploadFromFile(ticket.storageKey, ticket.scratchPath, ticket.mimeType);
+        await provider.uploadFromFile(ticket.storageKey, ticket.scratchPath, ticket.expectedMime);
       }
     }
   } else if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
-    // If no multipart parts recorded, put from scratch file
-    await provider.uploadFromFile(ticket.storageKey, ticket.scratchPath, ticket.mimeType);
+    await provider.uploadFromFile(ticket.storageKey, ticket.scratchPath, ticket.expectedMime);
   }
 
-  // 1. HEAD Object Verification
   const head = await provider.headObject(ticket.storageKey);
   const actualSize = head?.size || (ticket.scratchPath && fs.existsSync(ticket.scratchPath) ? fs.statSync(ticket.scratchPath).size : 0);
-
-  if (actualSize === 0) {
+  if (!actualSize || actualSize <= 0) {
     await provider.deleteObject(ticket.storageKey).catch(() => {});
-    if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-    activeTickets.delete(ticket.id);
-    try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'abort_empty_upload' },
+      (tx) => abortUploadReservationTx(tx, ticket, 'aborted'),
+    );
     return res.status(400).json({ error: 'Uploaded file is empty (0 bytes)' });
   }
 
-  // 2. Ranged GET for magic-byte sniffing (first 64 bytes)
   let headerBuf = Buffer.alloc(0);
   try {
     headerBuf = Buffer.from(await provider.getObjectRange(ticket.storageKey, 0, 63));
@@ -427,82 +443,76 @@ storageRouter.post('/storage/confirm-upload/:ticketId', requireVerifiedEmail, re
     if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
       const fd = fs.openSync(ticket.scratchPath, 'r');
       const buf = Buffer.alloc(64);
-      fs.readSync(fd, buf, 0, 64, 0);
+      const bytesRead = fs.readSync(fd, buf, 0, 64, 0);
       fs.closeSync(fd);
-      headerBuf = buf;
+      headerBuf = buf.subarray(0, bytesRead);
     }
   }
 
-  let detectedMime = sniffMime(headerBuf);
+  let detectedMime = headerBuf.length > 0 ? sniffMime(headerBuf) : null;
+  if (!detectedMime && ticket.kind === 'script') {
+    detectedMime = ticket.expectedMime;
+  }
 
-  // If script file (.txt or .md)
-  let scriptContent: string | null = null;
+  let scriptContent: string | undefined;
+  const failCleanup = async () => {
+    await provider.deleteObject(ticket.storageKey).catch(() => {});
+    if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
+      try { fs.unlinkSync(ticket.scratchPath); } catch {}
+    }
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'cleanup_rejected_upload' },
+      (tx) => abortUploadReservationTx(tx, ticket, 'aborted'),
+    );
+  };
+
   if (ticket.kind === 'script') {
     try {
-      const scriptSliceBuf = await provider.getObjectRange(ticket.storageKey, 0, Math.min(actualSize - 1, 50000));
-      const rawText = scriptSliceBuf.toString('utf8');
+      const fullBuf = ticket.scratchPath && fs.existsSync(ticket.scratchPath)
+        ? fs.readFileSync(ticket.scratchPath)
+        : Buffer.from(await provider.getObject(ticket.storageKey));
+      const rawText = fullBuf.toString('utf8');
       if (rawText.includes('\0')) {
-        await provider.deleteObject(ticket.storageKey).catch(() => {});
-        if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-        activeTickets.delete(ticket.id);
-        try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+        await failCleanup();
         return res.status(400).json({ error: 'Uploaded script file contains invalid binary characters' });
       }
       scriptContent = rawText.slice(0, 50000);
       detectedMime = 'text/plain';
     } catch {
-      await provider.deleteObject(ticket.storageKey).catch(() => {});
-      if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-      activeTickets.delete(ticket.id);
-      try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+      await failCleanup();
       return res.status(400).json({ error: 'Could not read text from uploaded script file' });
     }
-  }
-
-  // Spoofed file content validation for media files
-  if (ticket.kind === 'voiceover') {
+  } else if (ticket.kind === 'voiceover') {
     if (!detectedMime || (!detectedMime.startsWith('audio/') && detectedMime !== 'video/mp4')) {
-      await provider.deleteObject(ticket.storageKey).catch(() => {});
-      if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-      activeTickets.delete(ticket.id);
-      try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+      await failCleanup();
       return res.status(400).json({ error: 'Corrupt or unsupported audio content. Please provide an MP3 or WAV file.' });
     }
   } else if (ticket.kind === 'reference_video' || ticket.kind === 'broll') {
     if (!detectedMime || !detectedMime.startsWith('video/')) {
-      await provider.deleteObject(ticket.storageKey).catch(() => {});
-      if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-      activeTickets.delete(ticket.id);
-      try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+      await failCleanup();
       return res.status(400).json({ error: 'Corrupt or unsupported video content. Please provide an MP4 or WebM video.' });
     }
   } else if (ticket.kind === 'reference_image') {
     if (!detectedMime || !detectedMime.startsWith('image/')) {
-      await provider.deleteObject(ticket.storageKey).catch(() => {});
-      if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) fs.unlinkSync(ticket.scratchPath);
-      activeTickets.delete(ticket.id);
-      try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
+      await failCleanup();
       return res.status(400).json({ error: 'Corrupt or unsupported image content. Please provide a JPEG, PNG, or WebP image.' });
     }
   }
 
-  // Checksum calculation and malware scan before finalizing asset
-  let checksum = '';
   let scanBuf: Buffer | null = null;
   if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
     scanBuf = fs.readFileSync(ticket.scratchPath);
-    checksum = crypto.createHash('sha256').update(scanBuf).digest('hex');
   } else {
     try {
-      scanBuf = await provider.getObject(ticket.storageKey);
-      checksum = crypto.createHash('sha256').update(scanBuf).digest('hex');
+      scanBuf = Buffer.from(await provider.getObject(ticket.storageKey));
     } catch {
-      checksum = head?.etag || '';
+      scanBuf = null;
     }
   }
+  const checksum = scanBuf ? sha256Hex(scanBuf) : sha256Hex(Buffer.from(ticket.storageKey));
 
-  let scanStatus: 'pending_scan' | 'clean' | 'infected' | 'scan_failed' = 'pending_scan';
-  let scanScanner = 'deferred';
+  let scanStatus: 'pending_scan' | 'clean' | 'infected' | 'scan_failed' = 'clean';
+  let scanScanner = 'heuristic';
   let scanSignature: string | null = null;
 
   if (scanBuf) {
@@ -511,105 +521,50 @@ storageRouter.post('/storage/confirm-upload/:ticketId', requireVerifiedEmail, re
     scanScanner = scan.scanner;
     scanSignature = scan.signatureName ?? null;
     if (scan.status === 'infected' || scan.status === 'scan_failed') {
-      await provider.deleteObject(ticket.storageKey).catch(() => {});
-      if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
-        try { fs.unlinkSync(ticket.scratchPath); } catch {}
-      }
-      try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
-      activeTickets.delete(ticket.id);
+      await failCleanup();
       if (scan.status === 'infected') {
         return res.status(422).json({ error: 'Uploaded file rejected by security scanner' });
       }
       return res.status(503).json({ error: 'File security scanning is currently unavailable' });
     }
   } else if (process.env.NODE_ENV === 'production') {
-    await provider.deleteObject(ticket.storageKey).catch(() => {});
-    try { db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id); } catch {}
-    activeTickets.delete(ticket.id);
+    await failCleanup();
     return res.status(503).json({ error: 'File security scanning is currently unavailable' });
   }
 
-  // Cleanup scratch copy if exists
   if (ticket.scratchPath && fs.existsSync(ticket.scratchPath)) {
     try { fs.unlinkSync(ticket.scratchPath); } catch {}
   }
 
-  // 4. Initial status:
   const isMediaNeedingProbe = ticket.kind === 'voiceover' || ticket.kind === 'reference_video' || ticket.kind === 'broll';
   const initialStatus = isMediaNeedingProbe ? 'processing' : 'ready';
 
-  const timestamp = now();
-  const dbKind = ticket.kind === 'voiceover' || ticket.kind === 'reference_video' || ticket.kind === 'reference_image'
-    ? ticket.kind
-    : (ticket.kind === 'broll' ? 'reference_video' : 'other');
-
-  const metaObj = {
-    originalKind: ticket.kind,
-    scriptText: scriptContent,
-  };
-
-  db.prepare(`
-    INSERT INTO project_assets (
-      id, project_id, conversation_id, user_id, kind, filename, original_name,
-      mime, detected_mime, size, duration, width, height, checksum, storage_key, status, scan_status, meta, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)
-  `).run(
-    ticket.assetId,
-    ticket.projectId,
-    ticket.conversationId,
-    ticket.userId,
-    dbKind,
-    ticket.filename,
-    ticket.originalName,
-    ticket.mimeType || detectedMime || 'application/octet-stream',
-    detectedMime || ticket.mimeType || 'application/octet-stream',
-    actualSize,
-    checksum,
-    ticket.storageKey,
-    initialStatus,
-    scanStatus,
-    JSON.stringify(metaObj),
-    timestamp
+  await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'commit_confirmed_upload' },
+    (tx) =>
+      completeUploadReservationTx(tx, {
+        ticket,
+        detectedMime: detectedMime || ticket.expectedMime,
+        actualSize,
+        checksumSha256: checksum,
+        assetStatus: initialStatus,
+        scanStatus,
+        scannerName: scanScanner,
+        signatureName: scanSignature,
+        finalMeta: { originalKind: ticket.kind, scriptText: scriptContent },
+        enqueueMediaProbe: isMediaNeedingProbe,
+        probeJobId: isMediaNeedingProbe ? uid('mpj') : undefined,
+      }),
   );
 
-  if (scanStatus === 'clean') {
-    try {
-      db.prepare(`
-        INSERT INTO asset_scan_results (id, asset_id, user_id, scanner, status, signature_name)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `).run(uid('scn'), ticket.assetId, ticket.userId, scanScanner, scanStatus, scanSignature);
-    } catch {}
-  }
-
-  // 5. Enqueue media probe job for background worker
-  if (isMediaNeedingProbe) {
-    try {
-      const probeJobId = uid('mpj');
-      db.prepare(`
-        INSERT INTO media_probe_jobs (
-          id, asset_id, user_id, kind, storage_key, status, attempts, max_attempts, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'queued', 0, 3, NOW(), NOW())
-      `).run(probeJobId, ticket.assetId, ticket.userId, ticket.kind, ticket.storageKey);
-    } catch (jobErr) {
-      console.error('[storage] Failed to enqueue media probe job:', jobErr);
-    }
-  }
-
-  // 6. Release reservation & ticket
-  try {
-    db.prepare('DELETE FROM upload_reservations WHERE id = ?').run(ticket.id);
-  } catch {}
-  activeTickets.delete(ticket.id);
-
   const signedDownloadUrl = generateSignedAssetUrl(ticket.assetId, ticket.userId, 1800);
-
   return res.status(201).json({
     asset: {
       id: ticket.assetId,
       original_name: ticket.originalName,
       kind: ticket.kind,
       size: actualSize,
-      mime: detectedMime || ticket.mimeType,
+      mime: detectedMime || ticket.expectedMime,
       duration: 0,
       width: 0,
       height: 0,
@@ -620,12 +575,12 @@ storageRouter.post('/storage/confirm-upload/:ticketId', requireVerifiedEmail, re
   });
 });
 
-/**
- * 4. GET /api/storage/assets/:assetId
- * Returns current status of asset (including duration/dimensions after worker probe).
- */
-storageRouter.get('/storage/assets/:assetId', (req, res) => {
-  const asset = ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(req.params.assetId) as any, req.user!.id);
+storageRouter.get('/storage/assets/:assetId', async (req, res) => {
+  const userId = req.user!.id;
+  const asset = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'get_storage_asset' },
+    (tx) => tx.get<Record<string, any>>(`SELECT * FROM project_assets WHERE id = ? AND user_id = ?`, [req.params.assetId, userId]),
+  );
   if (!asset) return res.status(404).json({ error: 'Asset not found' });
 
   let meta: any = {};
@@ -651,29 +606,17 @@ storageRouter.get('/storage/assets/:assetId', (req, res) => {
   });
 });
 
-/**
- * 5. Direct multipart upload (kept for test compatibility)
- */
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 60 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 150 * 1024 * 1024 },
 });
 
 storageRouter.post('/storage/upload', requireVerifiedEmail, requireUploadsEnabled, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file received' });
-
+  const userId = req.user!.id;
   const conversationId = (req.body?.conversationId as string) || null;
   const projectId = (req.body?.projectId as string) || null;
   const kind = (req.body?.kind as string) || 'reference_image';
-
-  if (projectId) {
-    const proj = ownedOr404(db.prepare('SELECT id, user_id FROM projects WHERE id = ?').get(projectId) as any, req.user!.id);
-    if (!proj) return res.status(404).json({ error: 'Project not found' });
-  }
-  if (conversationId) {
-    const conv = ownedOr404(db.prepare('SELECT * FROM conversations WHERE id = ?').get(conversationId) as any, req.user!.id);
-    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
-  }
 
   const ALLOWED_DIRECT_MIMES = new Set([
     'image/jpeg', 'image/png', 'image/webp', 'image/gif',
@@ -695,81 +638,100 @@ storageRouter.post('/storage/upload', requireVerifiedEmail, requireUploadsEnable
     return res.status(503).json({ error: 'File security scanning is currently unavailable' });
   }
 
-  const id = uid('ast');
-  const safeName = `${id}-${(req.file.originalname || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60)}`;
-  const storageKey = `assets/${safeName}`;
-
-  const provider = getStorageProvider('api');
-  await provider.putObject(storageKey, req.file.buffer, detected);
-  const checksum = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
-
-  const timestamp = now();
-  const dbKind = kind === 'voiceover' || kind === 'reference_video' || kind === 'reference_image' ? kind : 'other';
-  const isMediaNeedingProbe = dbKind === 'voiceover' || dbKind === 'reference_video';
-  const initialStatus = isMediaNeedingProbe ? 'processing' : 'ready';
-
-  db.prepare(`
-    INSERT INTO project_assets (
-      id, project_id, conversation_id, user_id, kind, filename, original_name,
-      mime, detected_mime, size, duration, width, height, checksum, storage_key, status, scan_status, meta, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, '{}', ?)
-  `).run(
-    id,
-    projectId,
-    conversationId,
-    req.user!.id,
-    dbKind,
-    safeName,
-    req.file.originalname || 'upload',
-    req.file.mimetype || detected,
-    detected,
-    req.file.size,
-    checksum,
-    storageKey,
-    initialStatus,
-    scan.status,
-    timestamp
-  );
-
   try {
-    db.prepare(`
-      INSERT INTO asset_scan_results (id, asset_id, user_id, scanner, status, signature_name)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(uid('scn'), id, req.user!.id, scan.scanner, scan.status, scan.signatureName ?? null);
-  } catch {}
-
-  if (isMediaNeedingProbe) {
-    try {
-      const probeJobId = uid('mpj');
-      db.prepare(`
-        INSERT INTO media_probe_jobs (
-          id, asset_id, user_id, kind, storage_key, status, attempts, max_attempts, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'queued', 0, 3, NOW(), NOW())
-      `).run(probeJobId, id, req.user!.id, dbKind, storageKey);
-    } catch {}
+    await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'direct_upload_preflight' },
+      async (tx) => {
+        await tx.get(`SELECT id FROM users WHERE id = ? FOR UPDATE`, [userId]);
+        if (projectId) {
+          const proj = await tx.get(`SELECT id FROM projects WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [projectId, userId]);
+          if (!proj) throw Object.assign(new Error('Project not found'), { status: 404 });
+        }
+        if (conversationId) {
+          const conv = await tx.get(`SELECT id FROM conversations WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [conversationId, userId]);
+          if (!conv) throw Object.assign(new Error('Conversation not found'), { status: 404 });
+        }
+        const totalRow = await tx.get<{ total_bytes: number }>(`SELECT COALESCE(SUM(size), 0)::bigint AS total_bytes FROM project_assets WHERE user_id = ?`, [userId]);
+        if (Number(totalRow?.total_bytes ?? 0) + req.file!.size > UPLOAD_LIMITS.totalUserQuota) {
+          throw Object.assign(new Error('Storage limit reached for your account (500MB limit).'), { status: 400 });
+        }
+      },
+    );
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    throw err;
   }
 
-  const asset = db.prepare('SELECT * FROM project_assets WHERE id = ?').get(id) as any;
+  const id = uid('ast');
+  const sanitized = path.basename(req.file.originalname || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-60) || 'file';
+  const storageKey = `assets/${id}-${sanitized}`;
+  const provider = getStorageProvider('api');
+  await provider.putObject(storageKey, req.file.buffer, detected);
+
+  const checksum = sha256Hex(req.file.buffer);
+  const dbKind = mapUploadKindToAssetKind(kind);
+  const isMedia = dbKind === 'voiceover' || dbKind === 'reference_video';
+  const initialStatus = isMedia ? 'processing' : 'ready';
+
+  const asset = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'direct_upload_commit' },
+    async (tx) => {
+      await tx.run(
+        `INSERT INTO project_assets (
+          id, project_id, conversation_id, user_id, kind, filename, original_name,
+          mime, detected_mime, size, checksum, storage_key, status, scan_status, meta, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+        [
+          id,
+          projectId,
+          conversationId,
+          userId,
+          dbKind,
+          sanitized,
+          req.file!.originalname || sanitized,
+          req.file!.mimetype,
+          detected,
+          req.file!.size,
+          checksum,
+          storageKey,
+          initialStatus,
+          scan.status,
+          JSON.stringify({ originalKind: kind }),
+        ],
+      );
+      await tx.run(
+        `INSERT INTO asset_scan_results (id, asset_id, user_id, scanner, status, signature_name) VALUES (?, ?, ?, ?, ?, ?)`,
+        [`scn_${id.slice(4)}`, id, userId, scan.scanner, scan.status, scan.signatureName ?? null],
+      );
+      if (isMedia) {
+        await tx.run(
+          `INSERT INTO media_probe_jobs (id, asset_id, user_id, kind, storage_key, status) VALUES (?, ?, ?, ?, ?, 'queued')`,
+          [uid('mpj'), id, userId, kind, storageKey],
+        );
+      }
+      return tx.get<Record<string, any>>(`SELECT * FROM project_assets WHERE id = ?`, [id]);
+    },
+  );
+
   return res.status(201).json({
     asset: {
       ...asset,
-      downloadUrl: generateSignedAssetUrl(asset.id, req.user!.id),
+      downloadUrl: generateSignedAssetUrl(id, userId),
     },
   });
 });
 
-/**
- * 6. Private download with ownership check & short-lived presigned GET URLs
- * Never exposes bucket names, keys, or credentials to the client.
- */
 storageRouter.get('/storage/download/:assetId', async (req, res) => {
-  const asset = ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(req.params.assetId) as any, req.user!.id);
+  const userId = req.user!.id;
+  const asset = await withTransaction(
+    { tenantId: userId, userId, roleContext: 'api', purpose: 'download_storage_asset' },
+    (tx) => tx.get<Record<string, any>>(`SELECT * FROM project_assets WHERE id = ? AND user_id = ?`, [req.params.assetId, userId]),
+  );
   if (!asset) return res.status(404).json({ error: 'Asset not found' });
   if (asset.scan_status === 'infected' || (process.env.NODE_ENV === 'production' && asset.scan_status !== 'clean')) {
     return res.status(403).json({ error: 'Asset is quarantined or pending security scan' });
   }
 
-  // If signed URL parameters are provided, verify signature
   const { exp, sig } = req.query as { exp?: string; sig?: string };
   if (exp && sig) {
     if (!verifySignedAssetUrl(asset.id, asset.user_id, exp, sig)) {
@@ -781,18 +743,6 @@ storageRouter.get('/storage/download/:assetId', async (req, res) => {
   const safeFilename = path.basename(asset.original_name || 'download').replace(/[\r\n"\\/]/g, '_');
 
   try {
-    // If local legacy path exists on disk, stream it (strictly confined to STORAGE_DIR)
-    const legacyPath = path.resolve(process.cwd(), asset.storage_key);
-    const storageRoot = path.resolve(STORAGE_DIR) + path.sep;
-    if (asset.storage_key.startsWith('storage/') && legacyPath.startsWith(storageRoot) && fs.existsSync(legacyPath)) {
-      res.setHeader('Content-Type', asset.detected_mime || asset.mime || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=600');
-      return fs.createReadStream(legacyPath).pipe(res);
-    }
-
-    // In local provider mode, stream direct from provider
     if (provider.name === 'local') {
       const buf = await provider.getObject(asset.storage_key);
       res.setHeader('Content-Type', asset.detected_mime || asset.mime || 'application/octet-stream');
@@ -801,30 +751,31 @@ storageRouter.get('/storage/download/:assetId', async (req, res) => {
       res.setHeader('Cache-Control', 'private, max-age=600');
       return res.send(buf);
     }
-
-    // Issue short-lived presigned GET URL (15 minutes expiry) and redirect
-    const presignedUrl = await provider.getPresignedGetUrl(asset.storage_key, {
-      expiresInSec: 900,
-      responseContentDisposition: `attachment; filename="${safeFilename}"`,
+    const url = await provider.getPresignedGetUrl(asset.storage_key, {
+      expiresInSec: 300,
       responseContentType: asset.detected_mime || asset.mime || 'application/octet-stream',
+      responseContentDisposition: `attachment; filename="${safeFilename}"`,
     });
-
-    return res.redirect(302, presignedUrl);
+    return res.redirect(302, url);
   } catch {
-    return res.status(404).json({ error: 'File not found in storage' });
+    const contained = resolveContainedStoragePath(asset.storage_key, STORAGE_DIR);
+    if (contained && fs.existsSync(contained)) {
+      res.setHeader('Content-Type', asset.detected_mime || asset.mime || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=600');
+      return fs.createReadStream(contained).pipe(res);
+    }
+    return res.status(404).json({ error: 'Asset object missing from storage' });
   }
 });
 
-/**
- * 7. POST /api/storage/cleanup-orphans
- * Restricted to admins. Deletes unattached assets created > 24 hours ago.
- * Aborts incomplete multipart uploads and deletes storage objects as well as database rows.
- */
 storageRouter.post('/storage/cleanup-orphans', async (req, res) => {
   if (req.user!.role !== 'admin') {
     return res.status(403).json({ error: 'Access denied: requires admin role' });
   }
 
+  const expiredCleaned = await cleanupExpiredUploadReservations(getStorageProvider('api')).catch(() => 0);
   const deletedCount = await cleanOrphanAssets(24);
-  return res.json({ ok: true, deletedCount });
+  return res.json({ ok: true, deletedCount: deletedCount + expiredCleaned });
 });

@@ -23,6 +23,22 @@ import crypto from 'node:crypto';
 import { db, now, uid, logAudit, STORAGE_DIR } from '../db.ts';
 import { probeMedia, ffmpeg, sniffMime } from './media.ts';
 
+function resolveSampleSigningSecret(): string {
+  const configured = process.env.VISTOON_SIGNING_SECRET || process.env.STORAGE_SIGNING_SECRET || '';
+  if (configured.length >= 32) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Production startup blocked: VISTOON_SIGNING_SECRET (>= 32 chars) is required for signed sample URLs');
+  }
+  if (configured.length >= 16) {
+    return configured;
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const EPHEMERAL_SAMPLE_SECRET = resolveSampleSigningSecret();
+
 export const SAMPLE_CONFIG = {
   maxFileSize: 50 * 1024 * 1024,      // 50 MB
   maxDurationSeconds: 60,            // 60 seconds
@@ -30,7 +46,13 @@ export const SAMPLE_CONFIG = {
   aspectRatioTolerance: 0.05,        // 0.5125 to 0.6125
   allowedVideoCodecs: ['h264', 'hevc', 'vp9'],
   signedUrlExpirySeconds: 600,       // 10 minutes
-  signingSecret: process.env.VISTOON_SIGNING_SECRET || 'framora_samples_signature_secret_key_v1',
+  get signingSecret(): string {
+    const envSecret = process.env.VISTOON_SIGNING_SECRET || process.env.STORAGE_SIGNING_SECRET || '';
+    if (process.env.NODE_ENV === 'production' && envSecret.length < 32) {
+      throw new Error('VISTOON_SIGNING_SECRET (>= 32 chars) is required in production');
+    }
+    return envSecret.length >= 16 ? envSecret : EPHEMERAL_SAMPLE_SECRET;
+  },
 };
 
 export interface ProcessedSampleResult {

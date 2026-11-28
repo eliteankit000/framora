@@ -263,8 +263,8 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
   process.env.NODE_ENV = prevEnv;
 
   // Stale reservation expiry + release-after-settle rejection
-  grantCredits({ userId: userBId, credits: 30, lotType: 'grant', idempotencyKey: `aud06-g-${Date.now()}` });
-  const r1 = reserveCredits({
+  await grantCredits({ userId: userBId, credits: 30, lotType: 'grant', idempotencyKey: `aud06-g-${Date.now()}` });
+  const r1 = await reserveCredits({
     userId: userBId,
     operationType: 'render',
     operationId: 'op-stale-1',
@@ -273,7 +273,7 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
     ttlSeconds: -5,
   });
   assert.equal(r1.deduplicated, false);
-  const expiredCount = expireStaleReservations();
+  const expiredCount = await expireStaleReservations();
   assert.ok(expiredCount >= 1);
 
   const accAfterExpire = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userBId) as any;
@@ -281,13 +281,13 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
   assert.equal(accAfterExpire.reserved_balance, 0);
 
   const r2Key = `aud06-settle-${Date.now()}`;
-  const r2 = reserveCredits({ userId: userBId, operationType: 'render', operationId: 'op-settle-1', credits: 12, idempotencyKey: r2Key });
-  const r2Dup = reserveCredits({ userId: userBId, operationType: 'render', operationId: 'op-settle-1', credits: 12, idempotencyKey: r2Key });
+  const r2 = await reserveCredits({ userId: userBId, operationType: 'render', operationId: 'op-settle-1', credits: 12, idempotencyKey: r2Key });
+  const r2Dup = await reserveCredits({ userId: userBId, operationType: 'render', operationId: 'op-settle-1', credits: 12, idempotencyKey: r2Key });
   assert.equal(r2Dup.deduplicated, true);
 
-  settleReservation({ reservationId: r2.reservation.id, userId: userBId, idempotencyKey: `s-${Date.now()}` });
-  assert.throws(
-    () => releaseReservation({ reservationId: r2.reservation.id, userId: userBId, idempotencyKey: `rel-${Date.now()}` }),
+  await settleReservation({ reservationId: r2.reservation!.id, userId: userBId, idempotencyKey: `s-${Date.now()}` });
+  await assert.rejects(
+    () => releaseReservation({ reservationId: r2.reservation!.id, userId: userBId, idempotencyKey: `rel-${Date.now()}` }),
     /Cannot release reservation in status settled/,
   );
 
@@ -311,7 +311,7 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
      VALUES (?, ?, ?, ?, ?, '16:9', '1920x1080', 'prepared', ?, ?)`,
   ).run(vpId, projectAId, userAId, scriptId, styId, ts, ts);
 
-  const { revision } = createPlanRevision({
+  const { revision } = await createPlanRevision({
     projectId: projectAId,
     ownerUserId: userAId,
     scriptId,
@@ -320,6 +320,11 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
     voiceoverAssetId: null,
     aspectRatio: '16:9',
     resolution: '1920x1080',
+    revisionStage: 'final_storyboard',
+    planSchemaVersion: 2,
+    storyboardChecksum: 'a'.repeat(64),
+    timelineChecksum: 'b'.repeat(64),
+    rendererContract: { rendererVersion: 'vistoon-demo-kit@0.1.0', fpsRational: { num: 30, den: 1 }, width: 1920, height: 1080, aspectRatio: '16:9' },
   });
 
   // Approve first so plan check passes and credit check is reached
@@ -339,8 +344,8 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
   assert.equal(renderDisabled.status, 503);
 
   // Simulate render credit reservation + enqueueJob + HTTP cancel release
-  grantCredits({ userId: userAId, credits: 25, lotType: 'grant', idempotencyKey: `aud02-g-${Date.now()}` });
-  const authorized = authorizeRenderFromApprovedPlan({
+  await grantCredits({ userId: userAId, credits: 25, lotType: 'grant', idempotencyKey: `aud02-g-${Date.now()}` });
+  const authorized = await authorizeRenderFromApprovedPlan({
     projectId: projectAId,
     userId: userAId,
     planRevisionId: revision.id,
@@ -348,23 +353,25 @@ test('AUD-02 & AUD-06: credit reservation lifecycle, stale expiry, and render cr
   });
   const required = getRequiredRenderCredits({ aspectRatio: '16:9', resolution: '1920x1080' });
   assert.equal(required, 10);
-  const reserved = reserveCredits({
+  const reserved = await reserveCredits({
     userId: userAId,
     operationType: 'render',
     operationId: `${projectAId}:${authorized.planRevisionId}`,
     credits: required,
     idempotencyKey: `aud02-rsv-${Date.now()}`,
   });
-  const jobId = enqueueJob({
+  const jobId = await enqueueJob({
     videoProjectId: vpId,
     projectId: projectAId,
     userId: userAId,
+    planId: authorized.planId,
     planRevisionId: authorized.planRevisionId,
+    planApprovalId: authorized.planApprovalId,
     approvedPlanHash: authorized.contentHash,
-    creditReservationId: reserved.reservation.id,
+    creditReservationId: reserved.reservation!.id,
   });
   const job = db.prepare('SELECT * FROM render_jobs WHERE id = ?').get(jobId) as any;
-  assert.equal(job.credit_reservation_id, reserved.reservation.id);
+  assert.equal(job.credit_reservation_id, reserved.reservation!.id);
 
   const accReserved = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userAId) as any;
   assert.equal(accReserved.available_balance, 15);
@@ -405,9 +412,9 @@ test('AUD-04: PostgreSQL immutability triggers block UPDATE/DELETE on plan_revis
   );
 });
 
-test('AUD-06 recovery: runCreditRecoverySweep recovers expired reservations idempotently and blocks late settlement', () => {
+test('AUD-06 recovery: runCreditRecoverySweep recovers expired reservations idempotently and blocks late settlement', async () => {
   const before = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userBId) as any;
-  const stale = reserveCredits({
+  const stale = await reserveCredits({
     userId: userBId,
     operationType: 'render',
     operationId: `op-recovery-${Date.now()}`,
@@ -415,7 +422,7 @@ test('AUD-06 recovery: runCreditRecoverySweep recovers expired reservations idem
     idempotencyKey: `aud06-rec-${Date.now()}`,
     ttlSeconds: -10,
   });
-  const settledRes = reserveCredits({
+  const settledRes = await reserveCredits({
     userId: userBId,
     operationType: 'render',
     operationId: `op-settled-race-${Date.now()}`,
@@ -424,13 +431,13 @@ test('AUD-06 recovery: runCreditRecoverySweep recovers expired reservations idem
     ttlSeconds: -10,
   });
   // Simulate concurrent settlement winning before recovery sweep runs
-  settleReservation({ reservationId: settledRes.reservation.id, userId: userBId, idempotencyKey: `race-s-${Date.now()}` });
+  await settleReservation({ reservationId: settledRes.reservation!.id, userId: userBId, idempotencyKey: `race-s-${Date.now()}` });
 
   // First sweep (e.g., on worker restart) recovers only the expired 'reserved' row
-  const recovered1 = runCreditRecoverySweep();
+  const recovered1 = await runCreditRecoverySweep();
   assert.equal(recovered1, 1);
   // Duplicate sweep must be a no-op (zero double-crediting)
-  const recovered2 = runCreditRecoverySweep();
+  const recovered2 = await runCreditRecoverySweep();
   assert.equal(recovered2, 0);
 
   const after = db.prepare('SELECT available_balance, reserved_balance FROM credit_accounts WHERE user_id = ?').get(userBId) as any;
@@ -438,8 +445,8 @@ test('AUD-06 recovery: runCreditRecoverySweep recovers expired reservations idem
   assert.equal(after.reserved_balance, before.reserved_balance);
 
   // Late settlement of already-expired/released reservation must fail
-  assert.throws(
-    () => settleReservation({ reservationId: stale.reservation.id, userId: userBId, idempotencyKey: `late-s-${Date.now()}` }),
+  await assert.rejects(
+    () => settleReservation({ reservationId: stale.reservation!.id, userId: userBId, idempotencyKey: `late-s-${Date.now()}` }),
     /Cannot settle reservation in status released/,
   );
 });

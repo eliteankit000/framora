@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PostgresClientBridge } from './lib/pg-client.ts';
@@ -36,6 +37,25 @@ for (const d of [
 
 export const db = new PostgresClientBridge();
 
+interface ActiveTxStore {
+  ctx: TenantTxContext;
+  tx: TxClient;
+}
+
+const activeTxStorage = new AsyncLocalStorage<ActiveTxStore>();
+
+const originalDbTransaction = db.transaction.bind(db);
+db.transaction = ((fn: () => any) => {
+  if (activeTxStorage.getStore()) {
+    throw new Error('Nested db.transaction() inside withTransaction() is prohibited. Pass TxClient to *Tx(tx, ...) helpers.');
+  }
+  return originalDbTransaction(fn);
+}) as typeof db.transaction;
+
+export function isInsideTransaction(): boolean {
+  return Boolean(activeTxStorage.getStore());
+}
+
 const externalDbUrl =
   (process.env.ROLE === 'worker' || process.env.SERVICE_NAME === 'worker'
     ? process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL
@@ -46,14 +66,23 @@ const pgTxPool: TransactionDatabase | null =
     ? createPgTransactionDatabase(externalDbUrl)
     : null;
 
+export function getPoolStats() {
+  return pgTxPool ? pgTxPool.getPoolStats() : null;
+}
+
 let localTxQueue: Promise<unknown> = Promise.resolve();
 
 export async function withTransaction<T>(
   ctx: TenantTxContext,
   fn: (tx: TxClient) => Promise<T>,
 ): Promise<T> {
+  if (activeTxStorage.getStore()) {
+    throw new Error(
+      `Nested withTransaction() is prohibited (outer purpose=${activeTxStorage.getStore()!.ctx.purpose}, inner purpose=${ctx.purpose}). Pass TxClient into *Tx(tx, ...) helpers.`
+    );
+  }
   if (pgTxPool) {
-    return pgTxPool.withTransaction(ctx, fn);
+    return pgTxPool.withTransaction(ctx, (tx) => activeTxStorage.run({ ctx, tx }, () => fn(tx)));
   }
   const run = async (): Promise<T> => {
     const state = { closed: false };
@@ -75,8 +104,8 @@ export async function withTransaction<T>(
       const tx: TxClient = {
         async query<R = any>(sql: string, params: unknown[] = []) {
           assertSafe(sql);
-          const rows = db.prepare<R>(sql).all(...params);
-          return { rows, rowCount: rows.length };
+          const res = await db.query<R>(sql, params);
+          return { rows: (res.rows ?? []) as R[], rowCount: res.rowCount ?? (res.rows ? res.rows.length : 0) };
         },
         async get<R = any>(sql: string, params: unknown[] = []) {
           assertSafe(sql);
@@ -92,7 +121,7 @@ export async function withTransaction<T>(
           return { changes: res.changes };
         },
       };
-      const result = await fn(tx);
+      const result = await activeTxStorage.run({ ctx, tx }, () => fn(tx));
       state.closed = true;
       db.exec('COMMIT');
       return result;
@@ -107,6 +136,17 @@ export async function withTransaction<T>(
   const next = localTxQueue.then(run, run);
   localTxQueue = next.catch(() => undefined);
   return next;
+}
+
+export async function withOptionalTransaction<T>(
+  tx: TxClient | undefined,
+  ctx: TenantTxContext,
+  fn: (activeTx: TxClient) => Promise<T>,
+): Promise<T> {
+  if (tx) {
+    return fn(tx);
+  }
+  return withTransaction(ctx, fn);
 }
 
 export async function closeDatabase(): Promise<void> {
@@ -182,6 +222,46 @@ export function logAudit(
     entityId ?? null,
     JSON.stringify(details ?? {}),
     now()
+  );
+}
+
+export async function logAuditTx(
+  tx: TxClient,
+  actorId: string | null,
+  actorEmail: string | null,
+  action: string,
+  entityType?: string,
+  entityId?: string,
+  details?: unknown,
+): Promise<void> {
+  await tx.run(
+    `INSERT INTO audit_logs (id, actor_id, actor_email, action, entity_type, entity_id, details, created_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [
+      uid('aud'),
+      actorId,
+      actorEmail,
+      action,
+      entityType ?? null,
+      entityId ?? null,
+      JSON.stringify(details ?? {}),
+      now(),
+    ],
+  );
+}
+
+export async function trackUsageTx(
+  tx: TxClient,
+  userId: string,
+  kind: string,
+  quantity: number,
+  unit: string,
+  costUsd = 0,
+  meta: Record<string, unknown> = {},
+): Promise<void> {
+  await tx.run(
+    `INSERT INTO usage_records (id,user_id,kind,quantity,unit,cost_usd,meta,created_at) VALUES (?,?,?,?,?,?,?,?)`,
+    [uid('use'), userId, kind, quantity, unit, costUsd, JSON.stringify(meta), now()],
   );
 }
 

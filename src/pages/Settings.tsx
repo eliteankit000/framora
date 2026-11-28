@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '../components/Icons';
-import { Alert, Avatar, Badge, Button, Card, Field, Input, PageHeader, Skeleton, Table, Td, Tr, Tabs, cx, useToast } from '../components/ui';
+import { Alert, AnchorButton, Avatar, Badge, Button, Card, Field, Input, PageHeader, Skeleton, Table, Td, Tr, cx, useToast } from '../components/ui';
 import { useApi } from '../lib/hooks';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -41,7 +41,26 @@ export default function Settings() {
     } finally { setBusy(false); }
   };
 
-  const colors = ['#6244C5', '#39845A', '#4A6FA5', '#7C5A47', '#B07D2B', '#77756F'];
+  const colors = [
+    { hex: '#6244C5', label: 'Violet' },
+    { hex: '#39845A', label: 'Green' },
+    { hex: '#4A6FA5', label: 'Blue' },
+    { hex: '#7C5A47', label: 'Chestnut' },
+    { hex: '#B07D2B', label: 'Amber' },
+    { hex: '#77756F', label: 'Slate' },
+  ];
+
+  const requestVerificationEmail = async () => {
+    setBusy(true);
+    try {
+      await api.post('/api/auth/verify-email/request', {});
+      push({ title: 'Verification email requested', description: 'Check your inbox for a confirmation link.', tone: 'success' });
+    } catch (err: any) {
+      push({ title: 'Email verification unavailable', description: err.message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div>
@@ -78,19 +97,45 @@ export default function Settings() {
                 <div>
                   <div className="text-[15px] font-semibold">{profile.displayName}</div>
                   <div className="text-[12.5px] text-muted">{user?.email}</div>
-                  <div className="mt-1 flex gap-1.5">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <Badge tone={user?.role === 'admin' ? 'accent' : 'neutral'}>{user?.role === 'admin' ? 'Administrator' : 'Creator'}</Badge>
                     <Badge tone="success">Controlled beta</Badge>
                     {user?.mfaEnabled && <Badge tone="info">MFA on</Badge>}
+                    {user?.emailVerified ? (
+                      <Badge tone="success">Email verified</Badge>
+                    ) : (
+                      <Badge tone="warn">Email unverified</Badge>
+                    )}
                   </div>
                 </div>
               </div>
               <div className="mt-5 space-y-4">
+                {!user?.emailVerified && (
+                  <Alert
+                    tone="warn"
+                    title="Email not yet verified"
+                    action={
+                      <Button size="sm" onClick={requestVerificationEmail} loading={busy}>
+                        Send verification email
+                      </Button>
+                    }
+                  >
+                    Verify your email address so verified-only operations stay unlocked in production builds.
+                  </Alert>
+                )}
                 <Field label="Display name"><Input value={profile.displayName} onChange={(e) => setProfile({ ...profile, displayName: e.target.value })} /></Field>
                 <Field label="Avatar colour">
                   <div className="flex gap-2">
                     {colors.map((c) => (
-                      <button key={c} type="button" aria-pressed={profile.avatarColor === c} onClick={() => setProfile({ ...profile, avatarColor: c })} aria-label={`Select avatar colour ${c}`} className={cx('h-7 w-7 rounded-full border-2 transition-all', profile.avatarColor === c ? 'border-ink scale-110' : 'border-transparent')} style={{ background: c }} />
+                      <button
+                        key={c.hex}
+                        type="button"
+                        aria-pressed={profile.avatarColor === c.hex}
+                        onClick={() => setProfile({ ...profile, avatarColor: c.hex })}
+                        aria-label={`Select avatar colour ${c.label}`}
+                        className={cx('h-7 w-7 rounded-full border-2 transition-all', profile.avatarColor === c.hex ? 'border-ink scale-110' : 'border-transparent')}
+                        style={{ background: c.hex }}
+                      />
                     ))}
                   </div>
                 </Field>
@@ -191,7 +236,7 @@ export default function Settings() {
                         <Badge tone={p.current ? 'accent' : 'neutral'}>{p.price}</Badge>
                       </div>
                       <ul className="mt-2 space-y-1 text-[11.5px] text-muted">
-                        {p.features.map((f: string) => <li key={f} className="flex gap-1.5"><Icon.check size={11} className="mt-0.5 text-success" />{f}</li>)}
+                        {p.features.map((f: string) => <li key={f} className="flex gap-1.5"><Icon.check size={11} className="mt-0.5 text-success-ink" />{f}</li>)}
                       </ul>
                       {p.note && <p className="mt-2 text-[11px] leading-5 text-muted">{p.note}</p>}
                     </div>
@@ -209,17 +254,17 @@ export default function Settings() {
                   Download a JSON export of your projects, scripts, DNA collections, reference profiles and job history. Private media files are
                   listed with their checksums so you can verify what is held.
                 </p>
-                <a href="/api/account/export" className="mt-3 inline-block"><Button icon={<Icon.download size={13} />}>Download export</Button></a>
+                <AnchorButton href="/api/account/export" className="mt-3" icon={<Icon.download size={13} />}>Download export</AnchorButton>
               </Card>
-              <Card className="p-5">
+              <Card className="p-5 space-y-3">
                 <h2 className="text-[14px] font-semibold">Deletion</h2>
-                <p className="mt-1 text-[12.5px] leading-6 text-muted">
-                  Account deletion removes projects, scripts, transcripts, reference profiles, render outputs and uploaded media from private
+                <p className="text-[12.5px] leading-6 text-muted">
+                  Account deletion permanently removes projects, scripts, transcripts, reference profiles, render outputs and uploaded media from private
                   storage. Backups age out according to the documented retention window.
                 </p>
-                <Button className="mt-3" variant="danger" icon={<Icon.trash size={13} />} onClick={() => push({ title: 'Deletion requires reauthentication', description: 'Confirm your password to continue — not enabled in this beta build.', tone: 'info' })}>
-                  Request account deletion
-                </Button>
+                <Alert tone="info" title="Self-service account deletion is not yet available in this build">
+                  Download a complete JSON backup using the export button above. Self-service deletion requires a verified backend teardown endpoint (`DELETE /api/auth/account`).
+                </Alert>
               </Card>
               <Alert tone="info" title="What is never stored">
                 No card data is stored — payment flows are hosted by the provider. API keys live in the server secret manager and never reach the
@@ -278,17 +323,39 @@ function MfaControl({ mfaEnabled }: { mfaEnabled: boolean }) {
               />
             )}
           </div>
-          <Button size="sm" icon={<Icon.lock size={13} />} onClick={async () => {
-            try {
-              const res = await api.post<{ secret: string; otpauth: string }>('/api/auth/mfa/enroll', {
-                currentPassword,
-                mfaCode: mfaEnabled ? currentMfaCode : undefined,
-              });
-              setEnrollment(res);
-              setCurrentPassword('');
-              setCurrentMfaCode('');
-            } catch (err: any) { push({ title: 'Enrolment failed', description: err.message, tone: 'error' }); }
-          }}>{mfaEnabled ? 'Replace authenticator' : 'Enrol authenticator'}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" icon={<Icon.lock size={13} />} onClick={async () => {
+              try {
+                const res = await api.post<{ secret: string; otpauth: string }>('/api/auth/mfa/enroll', {
+                  currentPassword,
+                  mfaCode: mfaEnabled ? currentMfaCode : undefined,
+                });
+                setEnrollment(res);
+                setCurrentPassword('');
+                setCurrentMfaCode('');
+              } catch (err: any) { push({ title: 'Enrolment failed', description: err.message, tone: 'error' }); }
+            }}>{mfaEnabled ? 'Replace authenticator' : 'Enrol authenticator'}</Button>
+            {mfaEnabled && (
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={async () => {
+                  try {
+                    await api.post('/api/auth/mfa/disable', {
+                      currentPassword,
+                      mfaCode: currentMfaCode || undefined,
+                    });
+                    push({ title: 'MFA disabled', tone: 'success' });
+                    window.location.reload();
+                  } catch (err: any) {
+                    push({ title: 'Could not disable MFA', description: err.message, tone: 'error' });
+                  }
+                }}
+              >
+                Disable MFA
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="rounded-md border border-line bg-bg p-3">

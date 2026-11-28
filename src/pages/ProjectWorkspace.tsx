@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Alert, Badge, Button, Card, Dropdown, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Td, Textarea, Tr, cx, useToast } from '../components/ui';
+import { Alert, Badge, Button, ButtonLink, Card, Dropdown, EmptyState, Field, IconAnchor, IconButton, Input, Modal, PageHeader, Select, Skeleton, TabPanel, Table, Tabs, Td, Textarea, Tr, cx, useToast } from '../components/ui';
 import { ConfirmDialog, FileDrop, JobProgress, JobStateBadge, ListSkeleton, QACheckList, ScoreRing, DownloadLink } from '../components/shared';
 import { useApi } from '../lib/hooks';
 import { api, LANGUAGES } from '../lib/api';
@@ -17,9 +17,12 @@ type Detail = {
 };
 
 export default function ProjectWorkspace() {
+  const projectTabsId = useId();
   const { projectId } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') ?? 'overview') as 'overview' | 'script' | 'assets' | 'renders';
+  const urlTab = (params.get('tab') ?? 'overview') as 'overview' | 'script' | 'assets' | 'renders';
+  const [tab, setLocalTab] = useState<'overview' | 'script' | 'assets' | 'renders'>(urlTab);
+  useEffect(() => { setLocalTab(urlTab); }, [urlTab]);
   const { data, loading, error, reload } = useApi<Detail>(`/api/projects/${projectId}`, [projectId]);
   const { push } = useToast();
   const navigate = useNavigate();
@@ -28,7 +31,10 @@ export default function ProjectWorkspace() {
   const [form, setForm] = useState<any>(null);
 
   const project = data?.project;
-  const setTab = (t: string) => setParams({ tab: t });
+  const setTab = (t: 'overview' | 'script' | 'assets' | 'renders') => {
+    setLocalTab(t);
+    setParams({ tab: t });
+  };
 
   const openEdit = () => {
     setForm({ name: project.name, description: project.description, format: project.format, language: project.language, niche: project.niche, aspectRatio: project.aspect_ratio });
@@ -58,7 +64,7 @@ export default function ProjectWorkspace() {
   if (error || !project) {
     return (
       <Card>
-        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<Link to="/app/studios/projects"><Button>Back to projects</Button></Link>} />
+        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<ButtonLink to="/app/studios/projects">Back to projects</ButtonLink>} />
       </Card>
     );
   }
@@ -83,7 +89,7 @@ export default function ProjectWorkspace() {
                 { label: 'Delete project', icon: <Icon.trash size={14} />, danger: true, onClick: () => setDeleteOpen(true) },
               ]}
             />
-            <Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" icon={<Icon.pen size={14} />}>Script Studio</Button></Link>
+            <ButtonLink to={`/app/studios/script?project=${projectId}`} variant="primary" icon={<Icon.pen size={14} />}>Script Studio</ButtonLink>
           </>
         }
       />
@@ -100,6 +106,7 @@ export default function ProjectWorkspace() {
 
       <div className="mb-5">
         <Tabs
+          idPrefix={projectTabsId}
           label="Project sections"
           value={tab}
           onChange={setTab}
@@ -112,7 +119,7 @@ export default function ProjectWorkspace() {
         />
       </div>
 
-      {tab === 'overview' && (
+      <TabPanel idPrefix={projectTabsId} tabId="overview" activeTab={tab}>
         <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
           <div className="space-y-4">
             <Card className="p-4">
@@ -126,7 +133,7 @@ export default function ProjectWorkspace() {
                   { label: 'Render completed', done: latestJob?.status === 'completed', detail: latestJob ? `Last job: ${latestJob.status}` : 'No render yet', to: '/app/studios/queue' },
                 ].map((s) => (
                   <Link key={s.label} to={s.to} className="flex items-center gap-2.5 rounded-md border border-line bg-bg px-2.5 py-2 transition-colors hover:bg-hover/60">
-                    <span className={cx('flex h-5 w-5 items-center justify-center rounded-full border', s.done ? 'border-success/30 bg-successsoft text-success' : 'border-line bg-surface text-muted')}>
+                    <span className={cx('flex h-5 w-5 items-center justify-center rounded-full border', s.done ? 'border-success/30 bg-successsoft text-success-ink' : 'border-line bg-surface text-muted')}>
                       {s.done ? <Icon.check size={11} /> : <span className="h-1 w-1 rounded-full bg-current" />}
                     </span>
                     <span className="flex-1">
@@ -193,13 +200,13 @@ export default function ProjectWorkspace() {
             )}
           </div>
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'script' && (
+      <TabPanel idPrefix={projectTabsId} tabId="script" activeTab={tab}>
         <div>
           {!data!.scripts.length ? (
             <Card>
-              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" size="sm">Open Script Studio</Button></Link>} />
+              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<ButtonLink to={`/app/studios/script?project=${projectId}`} variant="primary" size="sm">Open Script Studio</ButtonLink>} />
             </Card>
           ) : (
             <div className="space-y-2">
@@ -214,20 +221,22 @@ export default function ProjectWorkspace() {
                     <p className="mt-1 text-[11.5px] text-muted">{s.actual_count} / {s.target_count} {s.target_type} · {timeAgo(s.created_at)}</p>
                   </div>
                   {s.score != null && <ScoreRing score={s.score} size={38} />}
-                  <Link to={`/app/studios/script?project=${projectId}&script=${s.id}`}><Button size="sm">Open</Button></Link>
+                  <ButtonLink to={`/app/studios/script?project=${projectId}&script=${s.id}`} size="sm">Open</ButtonLink>
                 </Card>
               ))}
             </div>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'assets' && <AssetsTab projectId={projectId!} assets={data!.assets} onChanged={() => void reload(true)} />}
+      <TabPanel idPrefix={projectTabsId} tabId="assets" activeTab={tab}>
+        <AssetsTab projectId={projectId!} assets={data!.assets} onChanged={() => void reload(true)} />
+      </TabPanel>
 
-      {tab === 'renders' && (
+      <TabPanel idPrefix={projectTabsId} tabId="renders" activeTab={tab}>
         <div>
           {!data!.jobs.length ? (
-            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<Link to={`/app/studios/video?project=${projectId}`}><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<ButtonLink to={`/app/studios/video?project=${projectId}`} size="sm" variant="primary">Open Video Studio</ButtonLink>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Job', 'Status', 'Progress', 'Attempts', 'Created', '']}>
@@ -238,14 +247,14 @@ export default function ProjectWorkspace() {
                     <Td className="w-[160px]"><JobProgress status={j.status} progress={j.progress} /></Td>
                     <Td>{j.attempts}</Td>
                     <Td className="whitespace-nowrap text-muted">{timeAgo(j.created_at)}</Td>
-                    <Td><Link to={`/app/studios/queue?job=${j.id}`}><Button size="sm">Open</Button></Link></Td>
+                    <Td><ButtonLink to={`/app/studios/queue?job=${j.id}`} size="sm">Open</ButtonLink></Td>
                   </Tr>
                 ))}
               </Table>
             </Card>
           )}
         </div>
-      )}
+      </TabPanel>
 
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit project" footer={<><Button onClick={() => setEditOpen(false)}>Cancel</Button><Button variant="primary" onClick={saveEdit}>Save changes</Button></>}>
         {form && (
@@ -368,9 +377,9 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
                   </div>
                 </div>
                 {a.kind !== 'voiceover' && (
-                  <Link to={`/app/studios/references?asset=${a.id}&project=${projectId}`}><Button size="sm" icon={<Icon.sparkles size={12} />}>Analyse</Button></Link>
+                  <ButtonLink to={`/app/studios/references?asset=${a.id}&project=${projectId}`} size="sm" icon={<Icon.sparkles size={12} />}>Analyse</ButtonLink>
                 )}
-                <a href={`/api/assets/${a.id}/file`} target="_blank" rel="noreferrer"><IconButton label="Open file"><Icon.external size={14} /></IconButton></a>
+                <IconAnchor href={`/api/assets/${a.id}/file`} target="_blank" rel="noreferrer" label="Open file"><Icon.external size={14} /></IconAnchor>
                 <IconButton label="Delete asset" onClick={() => setConfirmAssetId(a.id)}><Icon.trash size={14} /></IconButton>
               </Card>
             ))}

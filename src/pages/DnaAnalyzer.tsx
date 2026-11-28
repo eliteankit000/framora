@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../components/Icons';
 import {
-  Alert, Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useToast,
+  Alert, AnchorButton, Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useToast,
 } from '../components/ui';
 import { ConfirmDialog } from '../components/shared';
 import { useApi } from '../lib/hooks';
@@ -20,6 +20,8 @@ export default function DnaAnalyzer() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const detail = useApi<{ collection: any; transcripts: any[]; findings: Finding[]; labels: any[] }>(activeId ? `/api/dna/collections/${activeId}` : null, [activeId]);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editColOpen, setEditColOpen] = useState(false);
+  const [editingFinding, setEditingFinding] = useState<Finding | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Collection | null>(null);
   const [filter, setFilter] = useState('all');
@@ -108,8 +110,9 @@ export default function DnaAnalyzer() {
                       <p className="mt-0.5 text-[12.5px] text-muted">{detail.data.collection.description || 'No description'}</p>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <a href={`/api/dna/collections/${activeId}/export?format=json`}><Button size="sm" icon={<Icon.download size={13} />}>JSON</Button></a>
-                      <a href={`/api/dna/collections/${activeId}/export?format=markdown`}><Button size="sm" icon={<Icon.download size={13} />}>Markdown</Button></a>
+                      <AnchorButton href={`/api/dna/collections/${activeId}/export?format=json`} size="sm" icon={<Icon.download size={13} />}>JSON</AnchorButton>
+                      <AnchorButton href={`/api/dna/collections/${activeId}/export?format=markdown`} size="sm" icon={<Icon.download size={13} />}>Markdown</AnchorButton>
+                      <IconButton label="Edit collection" onClick={() => setEditColOpen(true)}><Icon.edit size={14} /></IconButton>
                       <IconButton label="Delete collection" onClick={() => setConfirmDelete(detail.data!.collection)}><Icon.trash size={14} /></IconButton>
                     </div>
                   </div>
@@ -180,6 +183,7 @@ export default function DnaAnalyzer() {
                             <p className="mt-1.5 text-[12.5px] leading-5 text-muted">{f.explanation}</p>
                           </div>
                           <div className="flex shrink-0 gap-1">
+                            <IconButton label="Edit finding" onClick={() => setEditingFinding(f)}><Icon.edit size={14} /></IconButton>
                             <IconButton label="Accept finding" onClick={() => setFindingStatus(f, 'accepted')}><Icon.check size={14} /></IconButton>
                             <IconButton label="Reject finding" onClick={() => setFindingStatus(f, 'rejected')}><Icon.x size={14} /></IconButton>
                           </div>
@@ -220,6 +224,22 @@ export default function DnaAnalyzer() {
       )}
 
       <CreateCollection open={createOpen} onClose={() => setCreateOpen(false)} onCreated={async (id) => { await list.reload(true); setActiveId(id); }} />
+      {detail.data?.collection && (
+        <EditCollection
+          open={editColOpen}
+          collection={detail.data.collection}
+          onClose={() => setEditColOpen(false)}
+          onSaved={async () => { await detail.reload(true); await list.reload(true); }}
+        />
+      )}
+      {editingFinding && (
+        <EditFindingModal
+          finding={editingFinding}
+          labels={detail.data?.labels ?? []}
+          onClose={() => setEditingFinding(null)}
+          onSaved={async () => { setEditingFinding(null); await detail.reload(true); }}
+        />
+      )}
       {activeId && <AddTranscript open={addOpen} onClose={() => setAddOpen(false)} collectionId={activeId} onAdded={async () => { await detail.reload(true); await list.reload(true); }} />}
       <ConfirmDialog
         open={Boolean(confirmDelete)}
@@ -236,6 +256,131 @@ export default function DnaAnalyzer() {
         }}
       />
     </div>
+  );
+}
+
+function EditCollection({
+  open,
+  collection,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  collection: { id: string; name: string; description?: string };
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(collection.name);
+  const [description, setDescription] = useState(collection.description ?? '');
+  const [busy, setBusy] = useState(false);
+  const { push } = useToast();
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Edit collection"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!name.trim()}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await api.patch(`/api/dna/collections/${collection.id}`, { name: name.trim(), description });
+                push({ title: 'Collection updated', tone: 'success' });
+                onClose();
+                onSaved();
+              } catch (err: any) {
+                push({ title: 'Could not update collection', description: err.message, tone: 'error' });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+        <Field label="Description"><Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function EditFindingModal({
+  finding,
+  labels,
+  onClose,
+  onSaved,
+}: {
+  finding: Finding;
+  labels: any[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [label, setLabel] = useState(finding.label);
+  const [explanation, setExplanation] = useState(finding.explanation);
+  const [counterexamples, setCounterexamples] = useState(finding.counterexamples);
+  const [busy, setBusy] = useState(false);
+  const { push } = useToast();
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      width="max-w-lg"
+      title={`Edit finding: ${finding.technique}`}
+      description="Manual overrides are tagged as edited in your evidence ledger."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!explanation.trim()}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await api.patch(`/api/dna/findings/${finding.id}`, {
+                  label,
+                  explanation: explanation.trim(),
+                  counterexamples: counterexamples.trim(),
+                });
+                push({ title: 'Finding updated', tone: 'success' });
+                onSaved();
+              } catch (err: any) {
+                push({ title: 'Could not update finding', description: err.message, tone: 'error' });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Evidence label">
+          <Select value={label} onChange={(e) => setLabel(e.target.value)}>
+            {(labels.length ? labels.map((l: any) => l.id) : ['CORE_PATTERN', 'HIGH_PERFORMER_ASSOCIATION', 'CONTEXT_DEPENDENT', 'RARE_TECHNIQUE', 'UNVERIFIED_HYPOTHESIS']).map((id) => (
+              <option key={id} value={id}>{id.replace(/_/g, ' ')}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Explanation" required>
+          <Textarea rows={4} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
+        </Field>
+        <Field label="Counterexamples / limits">
+          <Textarea rows={3} value={counterexamples} onChange={(e) => setCounterexamples(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
   );
 }
 

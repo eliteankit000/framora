@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
 import {
-  Alert, Badge, Button, Card, CopyButton, EmptyState, Field, Input, Modal, PageHeader, Progress, Segmented, Select, Skeleton, Tabs,
+  Alert, Badge, Button, ButtonLink, Card, CopyButton, EmptyState, Field, Input, Modal, PageHeader, Progress, Segmented, Select, Skeleton, TabPanel, Tabs,
   Textarea, cx, useToast,
 } from '../components/ui';
 import { CountPolicyNote, ScoreRing, ListSkeleton } from '../components/shared';
 import { useApi, useAutosave } from '../lib/hooks';
-import { api, LANGUAGES } from '../lib/api';
+import { api, LANGUAGES, parseJsonSafe } from '../lib/api';
 import { timeAgo } from '../lib/format';
 
 type Project = { id: string; name: string; language: string; format: string; aspect_ratio: string };
@@ -45,6 +45,7 @@ export default function ScriptStudio() {
   const [report, setReport] = useState<ScoreReport | null>(null);
   const [genOpen, setGenOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'score' | 'versions' | 'validate'>('score');
+  const rightTabsId = useId();
 
   const loadScript = async (id: string) => {
     try {
@@ -53,7 +54,7 @@ export default function ScriptStudio() {
       setSelected(src);
       setDraft(src.content);
       setMeasure({ actual: src.actual_count, target: src.target_count, pass: Boolean(src.count_pass), targetType: src.target_type, words: undefined });
-      setReport(src.score_report ? JSON.parse(src.score_report) : null);
+      setReport(parseJsonSafe<ScoreReport | null>(src.score_report, null));
     } catch (err: any) {
       push({ title: 'Could not open script', description: err.message, tone: 'error' });
     }
@@ -121,7 +122,7 @@ export default function ScriptStudio() {
           icon={<Icon.pen size={19} />}
           title="Create a project first"
           description="Scripts are versioned inside a project, so the studio needs somewhere to save them."
-          action={<Link to="/app/studios/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>}
+          action={<ButtonLink to="/app/studios/projects" variant="primary" size="sm">Go to projects</ButtonLink>}
         />
       </Card>
     );
@@ -215,8 +216,26 @@ export default function ScriptStudio() {
                       {measure ? `validator: ${measure.actual ?? measure.actualCount}/${measure.target ?? measure.targetCount}` : ''}
                       {measure?.pass ? <Icon.check size={11} /> : null}
                     </span>
-                    <div className="ml-auto flex items-center gap-1">
+                    <div className="ml-auto flex flex-wrap items-center gap-1">
                       <CopyButton text={draft} />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Icon.download size={13} />}
+                        onClick={() => {
+                          const blob = new Blob([draft], { type: 'text/plain;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${(selected.title || 'script').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}-v${selected.version}.txt`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          setTimeout(() => URL.revokeObjectURL(url), 4000);
+                        }}
+                      >
+                        Export .txt
+                      </Button>
                       <Button size="sm" variant="ghost" icon={<Icon.target size={13} />} onClick={validate}>Check length</Button>
                       <Button size="sm" variant="ghost" icon={<Icon.refresh size={13} />} onClick={rescore}>Rescore</Button>
                       <Button size="sm" variant="primary" icon={<Icon.check size={13} />} onClick={saveVersion} loading={busy}>Save version</Button>
@@ -232,12 +251,15 @@ export default function ScriptStudio() {
           <div>
             <Card className="overflow-hidden">
               <Tabs
+                idPrefix={rightTabsId}
+                label="Script inspector tabs"
                 value={rightTab}
                 onChange={setRightTab}
                 tabs={[{ id: 'score', label: 'Quality' }, { id: 'validate', label: 'Length' }, { id: 'versions', label: 'Versions' }]}
               />
               <div className="p-4">
-                {rightTab === 'score' && (report ? (
+                <TabPanel idPrefix={rightTabsId} tabId="score" activeTab={rightTab}>
+                {report ? (
                   <div>
                     <div className="flex items-center gap-3">
                       <ScoreRing score={report.overall} size={62} />
@@ -280,10 +302,10 @@ export default function ScriptStudio() {
                   </div>
                 ) : (
                   <EmptyState icon={<Icon.target size={16} />} title="No score yet" description="Run a score after generating or editing." className="py-8" />
-                ))}
+                )}
+                </TabPanel>
 
-                {rightTab === 'validate' && (
-                  <div>
+                <TabPanel idPrefix={rightTabsId} tabId="validate" activeTab={rightTab}>
                     {measure ? (
                       <div className="space-y-3">
                         <div className="rounded-md border border-line bg-bg p-3 text-center">
@@ -307,10 +329,9 @@ export default function ScriptStudio() {
                         <Button className="w-full" icon={<Icon.target size={13} />} onClick={validate}>Re-run validator</Button>
                       </div>
                     ) : <EmptyState icon={<Icon.target size={16} />} title="No measurement yet" className="py-8" />}
-                  </div>
-                )}
+                </TabPanel>
 
-                {rightTab === 'versions' && (
+                <TabPanel idPrefix={rightTabsId} tabId="versions" activeTab={rightTab}>
                   <div className="space-y-2">
                     {(scripts.data?.scripts ?? []).length === 0 ? <EmptyState icon={<Icon.clock size={16} />} title="No versions" className="py-8" /> : (
                       (scripts.data?.scripts ?? []).map((s) => (
@@ -324,7 +345,7 @@ export default function ScriptStudio() {
                       ))
                     )}
                   </div>
-                )}
+                </TabPanel>
               </div>
             </Card>
           </div>

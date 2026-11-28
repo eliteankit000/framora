@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
 import {
-  Alert, Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Switch, Table, Td, Textarea, Tabs, Tr, cx, useToast,
+  Alert, Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Switch, TabPanel, Table, Td, Textarea, Tabs, Tr, cx, useToast,
 } from '../components/ui';
 import { FileDrop, QACheckList, ListSkeleton } from '../components/shared';
 import { useApi } from '../lib/hooks';
@@ -18,8 +18,15 @@ const CAP_TONE: Record<string, 'neutral' | 'accent' | 'success' | 'danger' | 'wa
 };
 
 export default function Admin() {
+  const adminTabsId = useId();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') ?? 'overview') as 'overview' | 'styles' | 'packages' | 'users' | 'audit' | 'operations';
+  const urlTab = (params.get('tab') ?? 'overview') as 'overview' | 'styles' | 'packages' | 'users' | 'audit' | 'operations';
+  const [tab, setLocalTab] = useState<'overview' | 'styles' | 'packages' | 'users' | 'audit' | 'operations'>(urlTab);
+  useEffect(() => { setLocalTab(urlTab); }, [urlTab]);
+  const selectTab = (v: 'overview' | 'styles' | 'packages' | 'users' | 'audit' | 'operations') => {
+    setLocalTab(v);
+    setParams({ tab: v });
+  };
   const overview = useApi<any>('/api/admin/overview');
   const styles = useApi<{ styles: any[] }>('/api/animation-styles?all=1');
   const packages = useApi<{ packages: any[] }>('/api/admin/import-jobs');
@@ -46,7 +53,7 @@ export default function Admin() {
       />
 
       <div className="mb-5 overflow-x-auto">
-        <Tabs value={tab} onChange={(v) => setParams({ tab: v })} tabs={[
+        <Tabs idPrefix={adminTabsId} label="Admin sections" value={tab} onChange={selectTab} tabs={[
           { id: 'overview', label: 'Overview' },
           { id: 'styles', label: 'Styles', count: styles.data?.styles.length },
           { id: 'packages', label: 'Packages & capabilities', count: packages.data?.packages.length },
@@ -56,7 +63,7 @@ export default function Admin() {
         ]} />
       </div>
 
-      {tab === 'overview' && (
+      <TabPanel idPrefix={adminTabsId} tabId="overview" activeTab={tab} className="space-y-4">
         <div className="space-y-4">
           {overview.loading ? <Skeleton className="h-48" /> : (
             <>
@@ -104,9 +111,9 @@ export default function Admin() {
             </>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'styles' && (
+      <TabPanel idPrefix={adminTabsId} tabId="styles" activeTab={tab}>
         <div className="space-y-3">
           <Alert tone="info" title="Publication gate">
             The bundled reference-engine render provides local QA evidence only. Publication requires a separate passing OS and network sandbox test, which is not configured in this build; imported package code is never executed here.
@@ -143,9 +150,9 @@ export default function Admin() {
             </Card>
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'packages' && (
+      <TabPanel idPrefix={adminTabsId} tabId="packages" activeTab={tab}>
         <div className="space-y-3">
           {packages.loading ? <ListSkeleton rows={2} /> : !packages.data?.packages.length ? (
             <Card><EmptyState icon={<Icon.upload size={18} />} title="No packages imported" description="Upload a Claude Skill ZIP or a pre-built renderer setup ZIP. Inspection is static — nothing executes on the API server." action={<Button variant="primary" size="sm" onClick={() => setImportOpen(true)}>Import package</Button>} /></Card>
@@ -153,9 +160,9 @@ export default function Admin() {
             packages.data.packages.map((p) => <PackageCard key={p.id} pkg={p} onChange={refreshAll} onInspect={setInspection} />)
           )}
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'users' && (
+      <TabPanel idPrefix={adminTabsId} tabId="users" activeTab={tab}>
         <Card className="overflow-hidden">
           {users.loading ? <div className="p-4"><Skeleton className="h-40" /></div> : (
             <Table head={['User', 'Role', 'Projects', 'Jobs', 'MFA', 'Last login', '']}>
@@ -184,9 +191,9 @@ export default function Admin() {
             </Table>
           )}
         </Card>
-      )}
+      </TabPanel>
 
-      {tab === 'audit' && (
+      <TabPanel idPrefix={adminTabsId} tabId="audit" activeTab={tab}>
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <h2 className="text-[13px] font-semibold">Audit log</h2>
@@ -205,9 +212,10 @@ export default function Admin() {
             </Table>
           )}
         </Card>
-      )}
+      </TabPanel>
 
-      {tab === 'operations' && settings.data && (
+      <TabPanel idPrefix={adminTabsId} tabId="operations" activeTab={tab}>
+        {settings.data && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card className="p-4">
             <h2 className="text-[13.5px] font-semibold">Emergency controls</h2>
@@ -255,7 +263,8 @@ export default function Admin() {
             </Alert>
           </Card>
         </div>
-      )}
+        )}
+      </TabPanel>
 
       <ImportPackageModal open={importOpen} onClose={() => setImportOpen(false)} onDone={refreshAll} />
       <InspectionModal data={inspection} onClose={() => setInspection(null)} />
@@ -481,7 +490,7 @@ function StyleEditor({ style, onClose, onSaved }: { style: any; onClose: () => v
           <FileDrop accept="video/mp4" label="Upload example MP4" hint="Preview only — never a renderer" onFile={uploadExample} />
           <FileDrop accept="image/png,image/jpeg,image/webp" label="Upload thumbnail" hint="PNG, JPG or WebP" onFile={uploadExample} />
         </div>
-        {example && <p className="text-[11.5px] text-success">Uploaded: {example}</p>}
+        {example && <p className="text-[11.5px] text-success-ink">Uploaded: {example}</p>}
         {style.qa_report?.checks && (
           <div className="rounded-md border border-line p-2.5">
             <div className="mb-1.5 text-[11.5px] font-medium">Last verification QA</div>

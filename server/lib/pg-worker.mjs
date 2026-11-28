@@ -9,7 +9,16 @@ if (!isMainThread && parentPort) {
 
   let dbBackend;
 
+  function resolveAndValidateMigrationsDir() {
+    const migrationsDir = workerData.migrationsDir ?? path.join(process.cwd(), 'server', 'migrations');
+    if (workerData.migrationsDir && !fs.existsSync(migrationsDir)) {
+      throw new Error(`Migrations directory not found: ${migrationsDir}`);
+    }
+    return migrationsDir;
+  }
+
   async function initBackend() {
+    resolveAndValidateMigrationsDir();
     const databaseUrl = process.env.DATABASE_URL;
 
     if (databaseUrl && !databaseUrl.includes('placeholder')) {

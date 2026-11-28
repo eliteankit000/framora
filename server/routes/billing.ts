@@ -33,7 +33,7 @@ billingRouter.post('/billing/orders', requireVerifiedEmail, async (req, res) => 
   }
 });
 
-billingRouter.post('/billing/checkout/verify', requireVerifiedEmail, (req, res) => {
+billingRouter.post('/billing/checkout/verify', requireVerifiedEmail, async (req, res) => {
   const parsed = z.object({
     razorpay_order_id: z.string().min(1),
     razorpay_payment_id: z.string().min(1),
@@ -42,7 +42,7 @@ billingRouter.post('/billing/checkout/verify', requireVerifiedEmail, (req, res) 
   if (!parsed.success) return res.status(400).json({ error: 'Valid Razorpay payment parameters are required' });
 
   try {
-    const result = verifyCheckoutCallback({
+    const result = await verifyCheckoutCallback({
       userId: req.user!.id,
       orderId: parsed.data.razorpay_order_id,
       paymentId: parsed.data.razorpay_payment_id,
@@ -55,13 +55,13 @@ billingRouter.post('/billing/checkout/verify', requireVerifiedEmail, (req, res) 
   }
 });
 
-export function razorpayWebhookHandler(req: Request, res: Response) {
+export async function razorpayWebhookHandler(req: Request, res: Response) {
   const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? ''), 'utf8');
   const signature = String(req.headers['x-razorpay-signature'] || '');
   const eventIdHeader = typeof req.headers['x-razorpay-event-id'] === 'string' ? req.headers['x-razorpay-event-id'] : undefined;
 
   try {
-    const result = processRazorpayWebhook({ rawBody, signature, eventIdHeader });
+    const result = await processRazorpayWebhook({ rawBody, signature, eventIdHeader });
     return res.json(result);
   } catch (err) {
     if (err instanceof PaymentError) return res.status(err.status).json({ error: err.message });

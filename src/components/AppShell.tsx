@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from './Icons';
 import { Logo } from './logo';
-import { Avatar, Dropdown, IconButton, cx, useDialogA11y } from './ui';
+import { Avatar, Badge, ButtonLink, Dropdown, EmptyState, IconButton, Input, Modal, Skeleton, cx, useDialogA11y } from './ui';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
+import { workspaceApi, type SearchResult } from '../lib/api';
+import { timeAgo } from '../lib/format';
 
 type RecentProject = { id: string; name: string; updated_at: string };
 
@@ -117,9 +119,14 @@ export default function AppShell() {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  /* Global Keyboard Shortcut (Ctrl+B / Cmd+B to toggle sidebar) */
+  /* Global Keyboard Shortcuts (Ctrl+B / Cmd+B sidebar, Ctrl+K / Cmd+K search) */
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !e.shiftKey && !e.altKey) {
         const target = e.target as HTMLElement;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
@@ -136,7 +143,38 @@ export default function AppShell() {
   const isChat = location.pathname === '/app' || location.pathname === '/app/chat';
   const activeProjectId = params.get('project') ?? routeProjectId ?? '';
   const drawerRef = useRef<HTMLElement>(null);
-  useDialogA11y(mobileOpen, () => setMobileOpen(false), drawerRef);
+  const mainPaneRef = useRef<HTMLDivElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchInputId = useId();
+  useDialogA11y(mobileOpen, () => setMobileOpen(false), drawerRef, mainPaneRef);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults(null);
+      setSearchError(null);
+      setSearching(false);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      setSearchError(null);
+      try {
+        const res = await workspaceApi.search(trimmed);
+        setSearchResults(res);
+      } catch (err: any) {
+        setSearchError(err?.message ?? 'Search failed');
+      } finally {
+        setSearching(false);
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen, searchQuery]);
   const activeProject = recent.data?.projects.find(p => p.id === activeProjectId);
   const projectList = recent.data?.projects ?? [];
   const withActiveProject = (to: string) =>
@@ -251,7 +289,7 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-0.5">
               <IconButton
                 label="Search projects & chats"
-                onClick={() => { onNav?.(); navigate('/app/studios/projects'); }}
+                onClick={() => { onNav?.(); setSearchOpen(true); }}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
                 <Icon.search size={15} />
@@ -611,7 +649,7 @@ export default function AppShell() {
       )}
 
       {/* ── Main Workspace ───────────────────────────────────────────────────── */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={mainPaneRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
 
         {/* Conversation Header (chat route) */}
         {isChat && (
@@ -695,7 +733,7 @@ export default function AppShell() {
             className={cx(
               'mx-auto w-full transition-[max-width] duration-250 ease-[cubic-bezier(0.2,0.8,0.2,1)]',
               isChat
-                ? 'flex h-full max-w-[880px] min-h-0 flex-col px-3 py-3 sm:px-5 sm:py-4'
+                ? 'flex h-full max-w-[1200px] min-h-0 flex-col px-3 py-3 sm:px-5 sm:py-4'
                 : 'max-w-[1280px] px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6',
             )}
           >
@@ -703,6 +741,124 @@ export default function AppShell() {
           </div>
         </main>
       </div>
+
+      <Modal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        title="Search workspace"
+        description="Find projects, conversations, and messages across your account."
+        width="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <label htmlFor={searchInputId} className="sr-only">Search projects, conversations, and messages</label>
+            <Icon.search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <Input
+              id={searchInputId}
+              autoFocus
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by project title, conversation, or message text…"
+              className="pl-9"
+            />
+          </div>
+
+          {searchQuery.trim().length < 2 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg px-3 py-2.5 text-[12px] text-muted">
+              <span>Type at least 2 characters to search, or browse all projects.</span>
+              <ButtonLink to="/app/studios/projects" size="sm" onClick={() => setSearchOpen(false)}>All projects</ButtonLink>
+            </div>
+          ) : searching ? (
+            <div className="space-y-2">
+              <Skeleton className="h-12" />
+              <Skeleton className="h-12" />
+            </div>
+          ) : searchError ? (
+            <p role="alert" className="text-[12.5px] text-danger-ink">{searchError}</p>
+          ) : !searchResults || searchResults.total === 0 ? (
+            <EmptyState
+              icon={<Icon.search size={16} />}
+              title="No matching items"
+              description={`Nothing matched “${searchQuery.trim()}”. Try another keyword.`}
+            />
+          ) : (
+            <div className="space-y-4">
+              {searchResults.projects.length > 0 && (
+                <div>
+                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Projects</h3>
+                  <div className="space-y-1">
+                    {searchResults.projects.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => { setSearchOpen(false); navigate(`/app/chat?project=${encodeURIComponent(item.id)}`); }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-ink">{item.title}</div>
+                          {item.snippet && <div className="truncate text-[11.5px] text-muted">{item.snippet}</div>}
+                        </div>
+                        <Badge>Project</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {searchResults.conversations.length > 0 && (
+                <div>
+                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Conversations</h3>
+                  <div className="space-y-1">
+                    {searchResults.conversations.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          navigate(`/app/chat?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.id)}`);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-ink">{item.title}</div>
+                          <div className="truncate text-[11.5px] text-muted">{item.projectTitle} · {timeAgo(item.updatedAt)}</div>
+                        </div>
+                        <Badge tone="accent">Thread</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {searchResults.messages.length > 0 && (
+                <div>
+                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Messages</h3>
+                  <div className="space-y-1">
+                    {searchResults.messages.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          navigate(`/app/chat?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.conversationId)}`);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[12.5px] text-ink">{item.snippet}</div>
+                          <div className="truncate text-[11px] text-muted">{item.projectTitle} · {item.role}</div>
+                        </div>
+                        <Badge>Message</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

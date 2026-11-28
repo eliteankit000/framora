@@ -2,28 +2,32 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 import { Icon } from '../components/Icons';
-import { Badge, Button, Card, EmptyState, PageHeader, SectionHeader, Skeleton, Stat, Table, Td, Tr, cx } from '../components/ui';
+import { Badge, Button, ButtonLink, Card, EmptyState, PageHeader, SectionHeader, Skeleton, Stat, Table, Td, Tr, cx } from '../components/ui';
 import { JobProgress, JobStateBadge, ListSkeleton, ScoreRing } from '../components/shared';
 import { bytes, timeAgo, duration } from '../lib/format';
 
 type Dash = {
-  projects: any[];
-  jobs: any[];
-  scripts: any[];
-  counts: { projects: number; scripts: number; renders: number; dna: number; profiles: number };
-  storageBytes: number;
-  usage: { kind: string; q: number }[];
+  projects?: any[];
+  jobs?: any[];
+  scripts?: any[];
+  counts?: { projects?: number; scripts?: number; renders?: number; dna?: number; profiles?: number };
+  storageBytes?: number;
+  usage?: { kind: string; q?: number; quantity?: number }[];
 };
 
 export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data, loading, error, reload } = useApi<Dash>('/api/dashboard');
+  const usageApi = useApi<any>('/api/usage');
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const activeJobs = (data?.jobs ?? []).filter((j) => !['completed', 'failed', 'cancelled'].includes(j.status));
-  const renderMinutes = data?.usage.find((u) => u.kind === 'render_minutes')?.q ?? 0;
+  const usageRows = data?.usage ?? usageApi.data?.usage ?? [];
+  const renderMinutesEntry = usageRows.find((u: any) => u.kind === 'render_minutes');
+  const renderMinutes = Number(renderMinutesEntry?.q ?? renderMinutesEntry?.quantity ?? 0);
+  const storageBytes = data?.storageBytes ?? usageApi.data?.storage?.bytes ?? 0;
 
   return (
     <div>
@@ -32,8 +36,8 @@ export default function Dashboard() {
         description="Everything held to the same standard: measured, labelled, and visible."
         actions={
           <>
-            <Button icon={<Icon.refresh size={14} />} onClick={() => void reload(true)}>Refresh</Button>
-            <Link to="/app/studios/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>New project</Button></Link>
+            <Button icon={<Icon.refresh size={14} />} onClick={() => { void reload(true); void usageApi.reload(true); }}>Refresh</Button>
+            <ButtonLink to="/app/studios/projects" variant="primary" icon={<Icon.plus size={14} />}>New project</ButtonLink>
           </>
         }
       />
@@ -43,10 +47,10 @@ export default function Dashboard() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {loading ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[92px]" />) : (
           <>
-            <Stat label="Active projects" value={data?.counts.projects ?? 0} hint={`${data?.counts.dna ?? 0} DNA collections`} icon={<Icon.folder size={15} />} />
-            <Stat label="Scripts saved" value={data?.counts.scripts ?? 0} hint="Each counted by code" icon={<Icon.pen size={15} />} />
-            <Stat label="Renders completed" value={data?.counts.renders ?? 0} hint={`${renderMinutes.toFixed(1)} min rendered`} icon={<Icon.video size={15} />} />
-            <Stat label="Private storage" value={bytes(data?.storageBytes ?? 0)} hint="2 GB beta quota" icon={<Icon.layers size={15} />} />
+            <Stat label="Active projects" value={data?.counts?.projects ?? 0} hint={`${data?.counts?.dna ?? 0} DNA collections`} icon={<Icon.folder size={15} />} />
+            <Stat label="Scripts saved" value={data?.counts?.scripts ?? 0} hint="Each counted by code" icon={<Icon.pen size={15} />} />
+            <Stat label="Renders completed" value={data?.counts?.renders ?? 0} hint={`${renderMinutes.toFixed(1)} min rendered`} icon={<Icon.video size={15} />} />
+            <Stat label="Private storage" value={bytes(storageBytes)} hint="2 GB beta quota" icon={<Icon.layers size={15} />} />
           </>
         )}
       </div>
@@ -80,18 +84,18 @@ export default function Dashboard() {
             title="Recent projects"
             action={<Link to="/app/studios/projects" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">All projects <Icon.chevronRight size={13} /></Link>}
           />
-          {loading ? <ListSkeleton rows={3} /> : !data?.projects.length ? (
+          {loading ? <ListSkeleton rows={3} /> : !(data?.projects?.length) ? (
             <Card>
               <EmptyState
                 icon={<Icon.folder size={18} />}
                 title="No projects yet"
                 description="A project holds your script versions, voiceover, references, style choice and render history."
-                action={<Link to="/app/studios/projects"><Button variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</Button></Link>}
+                action={<ButtonLink to="/app/studios/projects" variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</ButtonLink>}
               />
             </Card>
           ) : (
             <div className="space-y-2">
-              {data.projects.map((p) => (
+              {(data?.projects ?? []).map((p) => (
                 <Link
                   key={p.id}
                   to={`/app/studios/projects/${p.id}`}
@@ -126,12 +130,12 @@ export default function Dashboard() {
               title="Recent scripts"
               action={<Link to="/app/studios/script" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Script Studio <Icon.chevronRight size={13} /></Link>}
             />
-            {loading ? <Skeleton className="h-32" /> : !data?.scripts.length ? (
+            {loading ? <Skeleton className="h-32" /> : !(data?.scripts?.length) ? (
               <Card><EmptyState icon={<Icon.pen size={18} />} title="No scripts yet" description="Generate a script and it will be counted, scored and versioned here." /></Card>
             ) : (
               <Card className="overflow-hidden">
                 <Table head={['Title', 'Length', 'Score', 'Updated']}>
-                  {data.scripts.map((s) => (
+                  {(data?.scripts ?? []).map((s) => (
                     <Tr key={s.id} onClick={() => navigate(`/app/studios/projects/${s.project_id}?tab=script&script=${s.id}`)}>
                       <Td className="max-w-[220px]"><span className="block truncate font-medium">{s.title}</span></Td>
                       <Td>
@@ -152,13 +156,13 @@ export default function Dashboard() {
 
         <div>
           <SectionHeader title="Render activity" action={<Link to="/app/studios/queue" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Queue <Icon.chevronRight size={13} /></Link>} />
-          {loading ? <ListSkeleton rows={3} /> : !data?.jobs.length ? (
+          {loading ? <ListSkeleton rows={3} /> : !(data?.jobs?.length) ? (
             <Card>
-              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<Link to="/app/studios/video"><Button size="sm">Open Video Studio</Button></Link>} />
+              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<ButtonLink to="/app/studios/video" size="sm">Open Video Studio</ButtonLink>} />
             </Card>
           ) : (
             <Card className="divide-y divide-line">
-              {data.jobs.map((j) => (
+              {(data?.jobs ?? []).map((j) => (
                 <Link key={j.id} to={`/app/studios/queue?job=${j.id}`} className="block w-full p-3 text-left transition-colors hover:bg-hover/50">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-[12.5px] font-medium">{j.project_name}</span>
@@ -175,8 +179,8 @@ export default function Dashboard() {
             <SectionHeader title="Beta quota" />
             <Card className="space-y-3 p-4">
               {[
-                { label: 'Renders', used: data?.counts.renders ?? 0, max: 20, unit: '' },
-                { label: 'Storage', used: data?.storageBytes ?? 0, max: 2 * 1024 * 1024 * 1024, unit: 'bytes' },
+                { label: 'Renders', used: data?.counts?.renders ?? 0, max: 20, unit: '' },
+                { label: 'Storage', used: storageBytes, max: 2 * 1024 * 1024 * 1024, unit: 'bytes' },
                 { label: 'Render minutes', used: renderMinutes, max: 120, unit: 'min' },
               ].map((q) => (
                 <div key={q.label}>

@@ -116,7 +116,9 @@ app.use('/api/admin', adminRouter);
 app.use('/api', billingRouter);
 app.use('/api', renderRouter);
 
-app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found' }));
+app.use('/api', (req, res) =>
+  res.status(404).json({ error: 'Endpoint not found', code: 'NOT_FOUND', requestId: req.requestId ?? 'unknown' }),
+);
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -125,7 +127,11 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
     console.error(`[api] requestId=${req.requestId ?? 'unknown'}`, scrubSecrets(err?.message ?? 'Internal error'));
   }
   // Never leak stack traces, SQL errors or filesystem paths to clients.
-  res.status(status).json({ error: status >= 500 ? 'Something went wrong on our side. The issue has been logged.' : err?.message ?? 'Request failed' });
+  res.status(status).json({
+    error: status >= 500 ? 'Something went wrong on our side. The issue has been logged.' : err?.message ?? 'Request failed',
+    code: err?.code ?? (status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_FAILED'),
+    requestId: req.requestId ?? 'unknown',
+  });
 });
 
 /* ------------------------------ static / vite ------------------------------ */

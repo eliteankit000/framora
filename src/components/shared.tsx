@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icons';
 import { Badge, Button, Card, cx, Progress, Skeleton, useDialogA11y, useToast } from './ui';
 import { JOB_STATE_LABEL } from '../lib/api';
@@ -88,9 +89,23 @@ export function MediaPlayer({ src, poster, className, label }: { src: string; po
           >
             {playing ? <Icon.pause size={15} /> : <Icon.play size={15} />}
           </button>
-          <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
-            <div className="h-full rounded-full bg-white" style={{ width: `${progress}%` }} />
-          </div>
+          <input
+            type="range"
+            aria-label="Seek video timeline"
+            min={0}
+            max={total || 100}
+            step={0.1}
+            value={total ? current : progress}
+            onChange={(e) => {
+              const v = ref.current;
+              if (!v || !v.duration) return;
+              const nextTime = Number(e.target.value);
+              v.currentTime = nextTime;
+              setCurrent(nextTime);
+              setProgress((nextTime / v.duration) * 100);
+            }}
+            className="pointer-events-auto h-1.5 flex-1 cursor-pointer accent-white"
+          />
           <span className="font-mono text-[10.5px] text-white/80">
             {current.toFixed(1)}s{total ? ` / ${total.toFixed(1)}s` : ''}
           </span>
@@ -120,6 +135,7 @@ export function FileDrop({
   hint,
   disabled,
   busy,
+  progress,
 }: {
   onFile: (file: File) => void;
   accept: string;
@@ -127,6 +143,7 @@ export function FileDrop({
   hint?: string;
   disabled?: boolean;
   busy?: boolean;
+  progress?: number;
 }) {
   const [over, setOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -172,7 +189,14 @@ export function FileDrop({
       <span aria-hidden="true" className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted">
         {busy ? <Spinner /> : <Icon.upload size={15} />}
       </span>
-      <span className="text-[13px] font-medium">{busy ? 'Uploading…' : label}</span>
+      <span className="text-[13px] font-medium">
+        {busy ? (typeof progress === 'number' ? `Uploading (${Math.round(progress)}%)…` : 'Uploading…') : label}
+      </span>
+      {busy && typeof progress === 'number' && (
+        <div className="mt-2 w-full max-w-[220px]" onClick={(e) => e.stopPropagation()}>
+          <Progress value={progress} label="File upload progress" />
+        </div>
+      )}
       {hint && <span className="mt-0.5 text-[11.5px] text-muted">{hint}</span>}
     </div>
   );
@@ -208,9 +232,9 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
-  useDialogA11y(open, onClose, dialogRef);
+  useDialogA11y(open, onClose, dialogRef, 'root');
   if (!open) return null;
-  return (
+  const content = (
     <div className="fixed inset-0 z-modal flex items-center justify-center p-4">
       <div aria-hidden="true" className="fixed inset-0 bg-ink/25" onClick={onClose} />
       <div
@@ -238,6 +262,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }
 
 export function JobProgress({ status, progress }: { status: string; progress: number }) {

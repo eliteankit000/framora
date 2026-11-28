@@ -1,7 +1,7 @@
-import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import Landing from './pages/Landing';
-import { SignIn, SignUp } from './pages/Auth';
+import { ForgotPassword, ResetPassword, SignIn, SignUp, VerifyEmail } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
 import ChatWorkspace from './pages/ChatWorkspace';
 import Projects from './pages/Projects';
@@ -16,7 +16,7 @@ import Settings from './pages/Settings';
 import Admin from './pages/Admin';
 import Templates from './pages/Templates';
 import { useAuth } from './lib/auth';
-import { Button, Card, EmptyState, Skeleton } from './components/ui';
+import { Button, ButtonLink, Card, EmptyState, Skeleton } from './components/ui';
 import { Icon } from './components/Icons';
 
 function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: boolean }) {
@@ -36,9 +36,22 @@ function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: b
   if (!user) return <Navigate to="/signin" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
   if (admin && user.role !== 'admin') {
     return (
-      <Card className="mx-auto mt-10 max-w-md">
-        <EmptyState icon={<Icon.lock size={18} />} title="Admin access required" description="This area is restricted server-side. Your account does not hold the admin role." action={<div className="flex items-center gap-2"><Button onClick={() => history.back()}>Go back</Button><Link to="/app/chat"><Button variant="primary">Back to workspace</Button></Link></div>} />
-      </Card>
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
+        <Card className="mx-auto mt-10 max-w-md">
+          <EmptyState
+            headingLevel="h1"
+            icon={<Icon.lock size={18} />}
+            title="Admin access required"
+            description="This area is restricted server-side. Your account does not hold the admin role."
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button onClick={() => history.back()}>Go back</Button>
+                <ButtonLink to="/app/chat" variant="primary">Back to workspace</ButtonLink>
+              </div>
+            }
+          />
+        </Card>
+      </main>
     );
   }
   return <>{children}</>;
@@ -64,6 +77,9 @@ export default function App() {
       <Route path="/classic" element={<Navigate to="/" replace />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignUp />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
 
       {/* One authenticated application shell: chat is the default creative entry point. */}
       <Route
@@ -112,11 +128,17 @@ export default function App() {
       <Route
         path="*"
         element={
-          <div className="flex min-h-screen items-center justify-center bg-bg px-6">
+          <main id="main-content" tabIndex={-1} className="flex min-h-screen items-center justify-center bg-bg px-6 focus:outline-none">
             <Card className="max-w-md">
-              <EmptyState icon={<Icon.search size={18} />} title="Page not found" description="That route does not exist." action={<Link to="/app/chat"><Button variant="primary">Back to workspace</Button></Link>} />
+              <EmptyState
+                headingLevel="h1"
+                icon={<Icon.search size={18} />}
+                title="Page not found"
+                description="That route does not exist."
+                action={<ButtonLink to="/app/chat" variant="primary">Back to workspace</ButtonLink>}
+              />
             </Card>
-          </div>
+          </main>
         }
       />
     </Routes>

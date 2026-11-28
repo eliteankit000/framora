@@ -1,10 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link, type LinkProps } from 'react-router-dom';
 import { Icon } from './Icons';
 import { initials } from '../lib/format';
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
+}
+
+const inertCounts = new WeakMap<HTMLElement, number>();
+
+export function acquireElementInert(el: HTMLElement | null) {
+  if (!el) return () => {};
+  const count = (inertCounts.get(el) ?? 0) + 1;
+  inertCounts.set(el, count);
+  if (count === 1) {
+    el.setAttribute('inert', '');
+    el.setAttribute('aria-hidden', 'true');
+  }
+  return () => {
+    const cur = (inertCounts.get(el) ?? 1) - 1;
+    if (cur <= 0) {
+      inertCounts.delete(el);
+      el.removeAttribute('inert');
+      el.removeAttribute('aria-hidden');
+    } else {
+      inertCounts.set(el, cur);
+    }
+  };
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -16,11 +39,12 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-/** Shared accessible dialog behavior: focuses dialog content, traps Tab focus, handles Escape, and restores focus on close. */
+/** Shared accessible dialog behavior: focuses dialog content, traps Tab focus, isolates background with inert, handles Escape, and restores focus on close. */
 export function useDialogA11y(
   open: boolean,
   onClose: () => void,
   containerRef: React.RefObject<HTMLElement | null>,
+  inertTarget?: 'root' | React.RefObject<HTMLElement | null>,
 ) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -68,10 +92,17 @@ export function useDialogA11y(
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const backgroundEl =
+      inertTarget === 'root'
+        ? document.getElementById('root')
+        : inertTarget
+          ? inertTarget.current
+          : null;
+    const releaseInert = acquireElementInert(backgroundEl);
 
     const getFocusables = (root: HTMLElement) =>
       Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0,
+        (el) => !el.closest('[hidden],[aria-hidden="true"],[inert]') && getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0,
       );
 
     const frame = requestAnimationFrame(() => {
@@ -118,36 +149,92 @@ export function useDialogA11y(
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', handleKeyDown, true);
+      releaseInert();
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, containerRef]);
+  }, [open, containerRef, inertTarget]);
 }
 
 /* ---------------------------------- button ---------------------------------- */
 
-type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-ghost';
-  size?: 'sm' | 'md' | 'lg';
-  loading?: boolean;
-  icon?: React.ReactNode;
-};
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-ghost';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
-export function Button({ type = 'button', variant = 'secondary', size = 'md', loading, icon, className, children, disabled, ...rest }: ButtonProps) {
+export function buttonClasses({
+  variant = 'secondary',
+  size = 'md',
+  className,
+}: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  className?: string;
+} = {}) {
   const base =
     'inline-flex items-center justify-center gap-2 font-medium rounded-md transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed select-none whitespace-nowrap';
-  const sizes = { sm: 'h-8 px-2.5 text-[13px]', md: 'h-9 px-3.5 text-[13.5px]', lg: 'h-11 px-5 text-[15px]' };
-  const variants = {
+  const sizes: Record<ButtonSize, string> = { sm: 'h-8 px-2.5 text-[13px]', md: 'h-9 px-3.5 text-[13.5px]', lg: 'h-11 px-5 text-[15px]' };
+  const variants: Record<ButtonVariant, string> = {
     primary: 'bg-ink text-white hover:bg-ink-hover active:bg-ink-active shadow-xs',
     secondary: 'bg-surface border border-line text-ink hover:bg-hover active:bg-subtle shadow-xs',
     ghost: 'text-ink hover:bg-hover',
     danger: 'bg-surface border border-danger/30 text-danger-ink hover:bg-dangersoft',
     'accent-ghost': 'bg-accentsoft text-accent border border-accent/25 hover:bg-accent/15',
   };
+  return cx(base, sizes[size], variants[variant], className);
+}
+
+type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  loading?: boolean;
+  icon?: React.ReactNode;
+};
+
+export function Button({ type = 'button', variant = 'secondary', size = 'md', loading, icon, className, children, disabled, ...rest }: ButtonProps) {
   return (
-    <button type={type} className={cx(base, sizes[size], variants[variant], className)} disabled={disabled || loading} {...rest}>
+    <button type={type} className={buttonClasses({ variant, size, className })} disabled={disabled || loading} {...rest}>
       {loading ? <Spinner size={size === 'sm' ? 13 : 15} /> : icon}
       {children}
     </button>
+  );
+}
+
+export function ButtonLink({
+  variant = 'secondary',
+  size = 'md',
+  icon,
+  className,
+  children,
+  ...rest
+}: LinkProps & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <Link className={buttonClasses({ variant, size, className })} {...rest}>
+      {icon}
+      {children}
+    </Link>
+  );
+}
+
+export function AnchorButton({
+  variant = 'secondary',
+  size = 'md',
+  icon,
+  className,
+  children,
+  ...rest
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <a className={buttonClasses({ variant, size, className })} {...rest}>
+      {icon}
+      {children}
+    </a>
   );
 }
 
@@ -162,6 +249,19 @@ export function IconButton({ type = 'button', label, className, children, ...res
     >
       {children}
     </button>
+  );
+}
+
+export function IconAnchor({ label, className, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { label: string }) {
+  return (
+    <a
+      aria-label={label}
+      title={label}
+      className={cx('inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink transition-colors', className)}
+      {...rest}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -356,7 +456,7 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cx('skeleton rounded-md', className)} aria-hidden="true" />;
 }
 
-export function EmptyState({ icon, title, description, action, className, headingLevel = 'h2' }: { icon?: React.ReactNode; title: string; description?: string; action?: React.ReactNode; className?: string; headingLevel?: 'h2' | 'h3' }) {
+export function EmptyState({ icon, title, description, action, className, headingLevel = 'h2' }: { icon?: React.ReactNode; title: string; description?: string; action?: React.ReactNode; className?: string; headingLevel?: 'h1' | 'h2' | 'h3' }) {
   const Heading = headingLevel;
   return (
     <div className={cx('flex flex-col items-center justify-center text-center py-14 px-6', className)}>
@@ -400,7 +500,21 @@ export function Avatar({ name, color, size = 32 }: { name: string; color?: strin
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, label = 'Section tabs' }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void; label?: string }) {
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label = 'Section tabs',
+  idPrefix,
+}: {
+  tabs: { id: T; label: string; count?: number }[];
+  value: T;
+  onChange: (v: T) => void;
+  label?: string;
+  idPrefix?: string;
+}) {
+  const autoId = useId();
+  const prefix = idPrefix ?? autoId;
   const tablistRef = useRef<HTMLDivElement>(null);
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
     let nextIdx: number | null = null;
@@ -416,24 +530,56 @@ export function Tabs<T extends string>({ tabs, value, onChange, label = 'Section
   };
   return (
     <div ref={tablistRef} className="flex items-center gap-1 overflow-x-auto border-b border-line scroll-thin" role="tablist" aria-label={label}>
-      {tabs.map((t, idx) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={value === t.id}
-          tabIndex={value === t.id ? 0 : -1}
-          onClick={() => onChange(t.id)}
-          onKeyDown={(e) => handleKeyDown(e, idx)}
-          className={cx(
-            'relative shrink-0 px-3 py-2 text-[13px] font-medium transition-colors -mb-px border-b-2',
-            value === t.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink',
-          )}
-        >
-          {t.label}
-          {typeof t.count === 'number' && <span className="ml-1.5 text-[11.5px] text-muted">{t.count}</span>}
-        </button>
-      ))}
+      {tabs.map((t, idx) => {
+        const selected = value === t.id;
+        return (
+          <button
+            key={t.id}
+            id={`${prefix}-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`${prefix}-panel-${t.id}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(t.id)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            className={cx(
+              'relative shrink-0 px-3 py-2 text-[13px] font-medium transition-colors -mb-px border-b-2',
+              selected ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink',
+            )}
+          >
+            {t.label}
+            {typeof t.count === 'number' && <span className="ml-1.5 text-[11.5px] text-muted">{t.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TabPanel({
+  idPrefix,
+  tabId,
+  activeTab,
+  className,
+  children,
+}: {
+  idPrefix: string;
+  tabId: string;
+  activeTab: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  if (tabId !== activeTab) return null;
+  return (
+    <div
+      id={`${idPrefix}-panel-${tabId}`}
+      role="tabpanel"
+      aria-labelledby={`${idPrefix}-tab-${tabId}`}
+      tabIndex={0}
+      className={cx('focus:outline-none', className)}
+    >
+      {children}
     </div>
   );
 }
@@ -486,9 +632,9 @@ export function Modal({ open, onClose, title, description, children, footer, wid
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
-  useDialogA11y(open, onClose, dialogRef);
+  useDialogA11y(open, onClose, dialogRef, 'root');
   if (!open) return null;
-  return (
+  const content = (
     <div className="fixed inset-0 z-modal flex items-start justify-center overflow-y-auto p-4 sm:p-8">
       <div aria-hidden="true" className="fixed inset-0 bg-ink/25 backdrop-blur-[1px]" onClick={onClose} />
       <div
@@ -512,6 +658,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }
 
 export function Dropdown({ trigger, items, align = 'right', side = 'bottom' }: { trigger: React.ReactNode; items: { label: string; icon?: React.ReactNode; onClick: () => void; danger?: boolean; disabled?: boolean }[]; align?: 'left' | 'right'; side?: 'top' | 'bottom' }) {

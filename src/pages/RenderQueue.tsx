@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Badge, Button, Card, EmptyState, IconButton, PageHeader, Segmented, Skeleton, Table, Td, Tr, cx, useToast } from '../components/ui';
+import { Badge, Button, ButtonLink, Card, EmptyState, IconButton, PageHeader, Segmented, Skeleton, Table, Td, Tr, cx, useToast } from '../components/ui';
 import { DownloadLink, JobProgress, JobStateBadge, QACheckList } from '../components/shared';
 import { useApi, usePoll } from '../lib/hooks';
 import { api } from '../lib/api';
@@ -50,7 +50,7 @@ export default function RenderQueue() {
           </div>
 
           {list.loading ? <Skeleton className="h-64" /> : !jobs.length ? (
-            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<Link to="/app/studios/video"><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<ButtonLink to="/app/studios/video" size="sm" variant="primary">Open Video Studio</ButtonLink>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Project', 'Status', 'Progress', 'Created', '']}>
@@ -112,7 +112,7 @@ export default function RenderQueue() {
                   {['failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" onClick={() => act(job.data.job.id, 'retry')}>Retry</Button>}
                   {!['completed', 'failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" variant="danger" onClick={() => act(job.data.job.id, 'cancel')}>Cancel</Button>}
                   {job.data.output && <DownloadLink jobId={job.data.job.id} size={job.data.output.size} />}
-                  <Link to={`/app/studios/video?project=${job.data.project.id}&job=${job.data.job.id}`}><Button size="sm" variant="ghost">Open in studio</Button></Link>
+                  <ButtonLink to={`/app/studios/video?project=${job.data.project.id}&job=${job.data.job.id}`} size="sm" variant="ghost">Open in studio</ButtonLink>
                 </div>
 
                 {job.data.job.status === 'awaiting_review' && (
@@ -135,7 +135,7 @@ export default function RenderQueue() {
                     {job.data.events.map((e: any) => (
                       <div key={e.id} className="flex gap-2 px-1 py-0.5 font-mono text-[10.5px]">
                         <span className="w-[46px] shrink-0 text-muted">{new Date(e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                        <span className={cx('w-[58px] shrink-0', e.type === 'error' || e.type === 'qa_fail' ? 'text-danger' : e.type === 'completed' || e.type === 'qa_pass' ? 'text-success' : e.type === 'warn' ? 'text-warn' : 'text-muted')}>{e.type}</span>
+                        <span className={cx('w-[58px] shrink-0', e.type === 'error' || e.type === 'qa_fail' ? 'text-danger-ink' : e.type === 'completed' || e.type === 'qa_pass' ? 'text-success-ink' : e.type === 'warn' ? 'text-warn-ink' : 'text-muted')}>{e.type}</span>
                         <span className="flex-1 leading-4">{e.message}</span>
                       </div>
                     ))}

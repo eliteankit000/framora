@@ -4,10 +4,6 @@ const BaseProdEnvSchema = z.object({
   NODE_ENV: z.literal('production'),
   REDIS_URL: z.string().min(1, 'REDIS_URL is required in production'),
   VISTOON_SIGNING_SECRET: z.string().min(32, 'VISTOON_SIGNING_SECRET must be at least 32 characters'),
-  S3_ENDPOINT: z.string().url('S3_ENDPOINT must be a valid URL'),
-  S3_BUCKET: z.string().min(1, 'S3_BUCKET is required'),
-  S3_ACCESS_KEY_ID: z.string().min(1, 'S3_ACCESS_KEY_ID is required'),
-  S3_SECRET_ACCESS_KEY: z.string().min(1, 'S3_SECRET_ACCESS_KEY is required'),
 });
 
 const ApiProdEnvSchema = BaseProdEnvSchema.extend({
@@ -26,6 +22,21 @@ export interface EnvValidationResult {
   errors: string[];
 }
 
+export function resolveCanonicalStorageEnv(env: NodeJS.ProcessEnv, role: 'api' | 'worker') {
+  const provider = (env.STORAGE_PROVIDER || env.S3_PROVIDER || 's3').toLowerCase();
+  const endpoint = env.S3_ENDPOINT || env.STORAGE_ENDPOINT || '';
+  const bucket = env.S3_BUCKET || env.STORAGE_BUCKET || '';
+  const accessKeyId =
+    role === 'api'
+      ? (env.S3_ACCESS_KEY_ID_API || env.STORAGE_ACCESS_KEY_ID_API || env.S3_ACCESS_KEY_ID || env.STORAGE_ACCESS_KEY_ID || '')
+      : (env.S3_ACCESS_KEY_ID_WORKER || env.STORAGE_ACCESS_KEY_ID_WORKER || env.S3_ACCESS_KEY_ID || env.STORAGE_ACCESS_KEY_ID || '');
+  const secretAccessKey =
+    role === 'api'
+      ? (env.S3_SECRET_ACCESS_KEY_API || env.STORAGE_SECRET_ACCESS_KEY_API || env.S3_SECRET_ACCESS_KEY || env.STORAGE_SECRET_ACCESS_KEY || '')
+      : (env.S3_SECRET_ACCESS_KEY_WORKER || env.STORAGE_SECRET_ACCESS_KEY_WORKER || env.S3_SECRET_ACCESS_KEY || env.STORAGE_SECRET_ACCESS_KEY || '');
+  return { provider, endpoint, bucket, accessKeyId, secretAccessKey };
+}
+
 export function validateProductionConfig(
   role: 'api' | 'worker',
   env: NodeJS.ProcessEnv = process.env,
@@ -41,6 +52,36 @@ export function validateProductionConfig(
       if (issue.code === 'invalid_type') missing.push(key);
       errors.push(`${key}: ${issue.message}`);
     }
+  }
+
+  const storage = resolveCanonicalStorageEnv(env, role);
+  if (storage.provider === 'local') {
+    errors.push('STORAGE_PROVIDER: local filesystem storage is prohibited in production');
+  }
+  if (!storage.endpoint) {
+    missing.push('S3_ENDPOINT');
+    errors.push('S3_ENDPOINT: S3_ENDPOINT (or STORAGE_ENDPOINT) is required in production');
+  } else {
+    try {
+      new URL(storage.endpoint);
+    } catch {
+      errors.push('S3_ENDPOINT: S3_ENDPOINT must be a valid URL');
+    }
+  }
+  if (!storage.bucket) {
+    missing.push('S3_BUCKET');
+    errors.push('S3_BUCKET: S3_BUCKET (or STORAGE_BUCKET) is required in production');
+  }
+  if (!storage.accessKeyId) {
+    missing.push('S3_ACCESS_KEY_ID');
+    errors.push(`S3_ACCESS_KEY_ID: S3_ACCESS_KEY_ID_${role.toUpperCase()} or S3_ACCESS_KEY_ID is required in production`);
+  }
+  if (!storage.secretAccessKey) {
+    missing.push('S3_SECRET_ACCESS_KEY');
+    errors.push(`S3_SECRET_ACCESS_KEY: S3_SECRET_ACCESS_KEY_${role.toUpperCase()} or S3_SECRET_ACCESS_KEY is required in production`);
+  }
+  if (storage.accessKeyId.startsWith('minio_dev_') || storage.secretAccessKey.startsWith('minio_dev_')) {
+    errors.push('S3_CREDENTIALS: development MinIO credentials are prohibited in production');
   }
 
   if (role === 'api') {

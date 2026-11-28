@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { Logo } from '../components/logo';
 import { Icon } from '../components/Icons';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, ButtonLink, Card } from '../components/ui';
 import { useAuth } from '../lib/auth';
 
 const FEATURES = [
@@ -41,11 +41,11 @@ export default function Landing() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             {user ? (
-              <Link to="/app"><Button variant="primary">Open workspace</Button></Link>
+              <ButtonLink to="/app" variant="primary">Open workspace</ButtonLink>
             ) : (
               <>
-                <Link to="/signin" className="hidden sm:block"><Button variant="ghost">Sign in</Button></Link>
-                <Link to="/signup"><Button variant="primary">Start free beta</Button></Link>
+                <ButtonLink to="/signin" variant="ghost" className="hidden sm:inline-flex">Sign in</ButtonLink>
+                <ButtonLink to="/signup" variant="primary">Start free beta</ButtonLink>
               </>
             )}
           </div>
@@ -65,6 +65,11 @@ export default function Landing() {
             <a href="#how" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">How it works</a>
             <a href="#security" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">Security</a>
             <a href="#limits" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">Honest limits</a>
+            {!user && (
+              <Link to="/signin" onClick={() => setNavOpen(false)} className="mt-1 block border-t border-line/70 pt-2 text-[13.5px] font-medium text-ink hover:text-accent">
+                Sign in
+              </Link>
+            )}
           </nav>
         )}
       </header>
@@ -87,17 +92,17 @@ export default function Landing() {
               cloud production, worker isolation and the complete conversational workflow are still pending.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link to={user ? '/app' : '/signup'}>
-                <Button size="lg" variant="primary" icon={<Icon.arrowRight size={16} />}>Open the workspace</Button>
-              </Link>
-              <Link to="/signin">
-                <Button size="lg">Sign in</Button>
-              </Link>
+              <ButtonLink to={user ? '/app' : '/signup'} size="lg" variant="primary" icon={<Icon.arrowRight size={16} />}>
+                Open the workspace
+              </ButtonLink>
+              <ButtonLink to="/signin" size="lg">
+                Sign in
+              </ButtonLink>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-muted">
-              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success" /> A measured creative workflow</span>
-              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success" /> Admin MFA enforced</span>
-              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success" /> No AI video models</span>
+              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success-ink" /> A measured creative workflow</span>
+              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success-ink" /> Admin MFA enforced</span>
+              <span className="inline-flex items-center gap-1.5"><Icon.check size={13} className="text-success-ink" /> No AI video models</span>
             </div>
           </div>
 
@@ -135,7 +140,7 @@ export default function Landing() {
                     <span className="text-muted">{k}</span>
                     <span className="flex items-center gap-1.5 font-mono text-[11.5px]">
                       {v}
-                      {ok && <Icon.check size={12} className="text-success" />}
+                      {ok && <Icon.check size={12} className="text-success-ink" />}
                     </span>
                   </div>
                 ))}
@@ -202,7 +207,7 @@ export default function Landing() {
               'Measured QA on the actual output file',
             ].map((t) => (
               <div key={t} className="flex items-start gap-2 rounded-md border border-line bg-surface p-3 text-[12.5px]">
-                <Icon.shield size={14} className="mt-0.5 shrink-0 text-success" />
+                <Icon.shield size={14} className="mt-0.5 shrink-0 text-success-ink" />
                 <span>{t}</span>
               </div>
             ))}

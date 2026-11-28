@@ -463,6 +463,11 @@ adminStylesRouter.post('/styles/:id/test', async (req, res) => {
   }
 
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(503).json({
+        error: 'DEV STUB style test execution is blocked in production. Use an isolated sandbox container runner instead.',
+      });
+    }
     const result = await runStyleTest(style.id, { id: req.user!.id, email: req.user!.email });
     return res.json({
       testRun: result,

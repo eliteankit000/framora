@@ -7,7 +7,7 @@ import {
 } from '../components/ui';
 import { ConfirmDialog, FileDrop } from '../components/shared';
 import { useApi } from '../lib/hooks';
-import { api } from '../lib/api';
+import { api, parseJsonSafe } from '../lib/api';
 import { bytes, duration, timeAgo } from '../lib/format';
 
 type Dim = { key: string; label: string; measurable: boolean };
@@ -40,6 +40,7 @@ export default function ReferenceStudio() {
   const [analysing, setAnalysing] = useState(false);
   const [chosenDims, setChosenDims] = useState<string[]>(['palette', 'lighting', 'composition', 'pacing']);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [editing, setEditing] = useState<Profile | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Profile | null>(null);
 
@@ -79,17 +80,18 @@ export default function ReferenceStudio() {
   const upload = async (file: File) => {
     if (!project) return;
     setUploading(true);
+    setUploadProgress(0);
     const fd = new FormData();
     fd.append('file', file);
     fd.append('kind', file.type.startsWith('video') ? 'reference_video' : 'reference_image');
     try {
-      const res = await api.upload<{ asset: any }>(`/api/projects/${project}/assets`, fd);
+      const res = await api.upload<{ asset: any }>(`/api/projects/${project}/assets`, fd, setUploadProgress);
       push({ title: 'Reference uploaded', description: 'Validated by file signature', tone: 'success' });
       await loadAssets();
       setSelectedAsset(res.asset.id);
     } catch (err: any) {
       push({ title: 'Upload rejected', description: err.message, tone: 'error' });
-    } finally { setUploading(false); }
+    } finally { setUploading(false); setUploadProgress(0); }
   };
 
   const runAnalysis = async () => {
@@ -129,6 +131,7 @@ export default function ReferenceStudio() {
                 label="Drop reference media"
                 hint="PNG, JPG, WebP, MP4, MOV or WebM"
                 busy={uploading}
+                progress={uploadProgress}
                 disabled={!project}
                 onFile={upload}
               />
@@ -150,7 +153,7 @@ export default function ReferenceStudio() {
                       <span className="block truncate text-[12px] font-medium">{a.original_name}</span>
                       <span className="block text-[10.5px] text-muted">{bytes(a.size)}{a.duration ? ` · ${duration(a.duration)}` : ''}</span>
                     </span>
-                    {JSON.parse(a.meta ?? '{}').analysis && <Icon.check size={12} className="text-success" />}
+                    {parseJsonSafe<Record<string, any>>(a.meta, {}).analysis && <Icon.check size={12} className="text-success-ink" />}
                   </button>
                 ))}
               </div>
@@ -322,15 +325,15 @@ export default function ReferenceStudio() {
 
 function ProfileEditor({ profile, onClose, onSaved }: { profile: Profile | Analysis | any; onClose: () => void; onSaved: () => void }) {
   const isNew = !profile.id;
-  const analysis: Analysis | null = isNew ? profile.profile : profile.profile?.dimensions ? profile.profile : null;
+  const analysis: Analysis | null = profile.profile?.dimensions ? profile.profile : null;
   const [name, setName] = useState(profile.name || (analysis?.source?.filename?.replace(/\.[^.]+$/, '') ?? 'Reference profile'));
   const [description, setDescription] = useState(profile.description ?? '');
   const [rights, setRights] = useState(Boolean(profile.rights_confirmed));
   const [attrs, setAttrs] = useState<{ key: string; label: string; attribute: string; value: string; enabled: boolean; status: string }[]>(() => {
     const out: any[] = [];
-    if (!analysis) return out;
+    if (!analysis?.dimensions) return out;
     for (const [key, dim] of Object.entries(analysis.dimensions)) {
-      for (const a of (dim as any).attributes) out.push({ key, label: (dim as any).label, attribute: a.attribute, value: a.value, enabled: a.enabled, status: a.status });
+      for (const a of (dim as any).attributes ?? []) out.push({ key, label: (dim as any).label, attribute: a.attribute, value: a.value, enabled: a.enabled, status: a.status });
     }
     return out;
   });
@@ -340,24 +343,29 @@ function ProfileEditor({ profile, onClose, onSaved }: { profile: Profile | Analy
   const save = async () => {
     setBusy(true);
     try {
+      const merged = analysis?.dimensions ? {
+        ...analysis,
+        dimensions: Object.fromEntries(Object.entries(analysis.dimensions).map(([k, d]: any) => [k, {
+          ...d,
+          attributes: (d.attributes ?? []).map((a: Attribute) => {
+            const match = attrs.find((x) => x.key === k && x.attribute === a.attribute);
+            return match ? { ...a, value: match.value, enabled: match.enabled } : a;
+          }),
+        }])),
+        userOverrides: true,
+      } : undefined;
       if (isNew) {
-        const merged = {
-          ...analysis,
-          dimensions: Object.fromEntries(Object.entries(analysis!.dimensions).map(([k, d]: any) => [k, {
-            ...d,
-            attributes: d.attributes.map((a: Attribute) => {
-              const match = attrs.find((x) => x.key === k && x.attribute === a.attribute);
-              return match ? { ...a, value: match.value, enabled: match.enabled } : a;
-            }),
-          }])),
-          userOverrides: true,
-        };
         await api.post('/api/reference-profiles', {
           name, description, projectId: profile.project_id ?? null,
           sourceAssetIds: profile.source_asset_ids ?? [], profile: merged, rightsConfirmed: rights,
         });
       } else {
-        await api.patch(`/api/reference-profiles/${profile.id}`, { name, description, rightsConfirmed: rights });
+        await api.patch(`/api/reference-profiles/${profile.id}`, {
+          name,
+          description,
+          ...(merged ? { profile: merged } : {}),
+          rightsConfirmed: rights,
+        });
       }
       push({ title: 'Profile saved', description: 'Private to your account', tone: 'success' });
       onSaved();

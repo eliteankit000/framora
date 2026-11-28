@@ -143,9 +143,9 @@ test('Journey E: Failure recovery (Redis outage, AV unavailable in prod, credit 
     `INSERT INTO users (id, email, password_hash, display_name, role, email_verified, created_at)
      VALUES (?, ?, 'h', 'Race', 'user', 1, ?)`,
   ).run(uidRace, `race-${Date.now()}@example.test`, new Date().toISOString());
-  grantCredits({ userId: uidRace, credits: 20, lotType: 'grant', idempotencyKey: `race-g-${Date.now()}` });
+  await grantCredits({ userId: uidRace, credits: 20, lotType: 'grant', idempotencyKey: `race-g-${Date.now()}` });
 
-  const r1 = reserveCredits({
+  const r1 = await reserveCredits({
     userId: uidRace,
     operationType: 'render',
     operationId: 'op-r1',
@@ -154,19 +154,19 @@ test('Journey E: Failure recovery (Redis outage, AV unavailable in prod, credit 
     ttlSeconds: -5,
   });
   // Concurrent duplicate reservation with same key deduplicates
-  const r1Dup = reserveCredits({
+  const r1Dup = await reserveCredits({
     userId: uidRace,
     operationType: 'render',
     operationId: 'op-r1',
     credits: 8,
-    idempotencyKey: r1.reservation.idempotency_key,
+    idempotencyKey: r1.reservation!.idempotency_key,
   });
   assert.equal(r1Dup.deduplicated, true);
 
-  const expired = expireStaleReservations();
+  const expired = await expireStaleReservations();
   assert.ok(expired >= 1);
-  assert.throws(
-    () => settleReservation({ reservationId: r1.reservation.id, userId: uidRace, idempotencyKey: `race-s-${Date.now()}` }),
+  await assert.rejects(
+    () => settleReservation({ reservationId: r1.reservation!.id, userId: uidRace, idempotencyKey: `race-s-${Date.now()}` }),
     /Cannot settle reservation in status released/,
   );
 });

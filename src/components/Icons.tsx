@@ -66,6 +66,14 @@ export const Icon = {
   info: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 8h.01" /></Svg>,
   spark: (p: P) => <Svg {...p}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" /></Svg>,
   sidebar: (p: P) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M9 3v18" /></Svg>,
+  edit: (p: P) => <Svg {...p}><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" /><path d="m18.5 2.5 3 3L12 15l-4 1 1-4 9.5-9.5Z" /></Svg>,
+  thumbsUp: (p: P) => <Svg {...p}><path d="M7 10v11" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></Svg>,
+  thumbsDown: (p: P) => <Svg {...p}><path d="M17 14V3" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" /></Svg>,
+  panelRight: (p: P) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M15 3v18" /></Svg>,
+  archive: (p: P) => <Svg {...p}><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></Svg>,
+  paperclip: (p: P) => <Svg {...p}><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></Svg>,
+  send: (p: P) => <Svg {...p}><path d="m22 2-7 20-4-9-9-4 20-7Z" /><path d="M22 2 11 13" /></Svg>,
+  key: (p: P) => <Svg {...p}><circle cx="7.5" cy="15.5" r="4.5" /><path d="m10.7 12.3 8.8-8.8M17 6l2.5 2.5M14.5 8.5l2 2" /></Svg>,
 };
 
 export type IconName = keyof typeof Icon;

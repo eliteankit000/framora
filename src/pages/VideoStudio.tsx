@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useToast } from '../components/ui';
+import { Alert, Badge, Button, ButtonLink, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useToast } from '../components/ui';
 import { JobProgress, JobStateBadge, MediaPlayer, QACheckList, DownloadLink, ScoreRing } from '../components/shared';
 import { useApi, usePoll } from '../lib/hooks';
 import { api } from '../lib/api';
@@ -27,10 +27,16 @@ export default function VideoStudio() {
 
   const [cfg, setCfg] = useState({ scriptId: '', styleId: '', profileId: '', voiceoverId: '', aspectRatio: '9:16', resolution: '720x1280' });
   const [checks, setChecks] = useState<any[] | null>(null);
+  const [prepared, setPrepared] = useState<{ plan: any; revision: any; signature: string } | null>(null);
+  const [approvedSignature, setApprovedSignature] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [reviseNote, setReviseNote] = useState('');
   const [storyboardKey, setStoryboardKey] = useState(0);
+
+  const cfgSignature = JSON.stringify(cfg);
+  const planFreshForCfg = Boolean(prepared && prepared.signature === cfgSignature);
+  const isApprovedForCfg = Boolean(approvedSignature && approvedSignature === cfgSignature && planFreshForCfg);
 
   useEffect(() => {
     if (!projectId && projects.data?.projects.length) setParams({ project: projects.data.projects[0].id }, { replace: true });
@@ -70,7 +76,7 @@ export default function VideoStudio() {
   const prepare = async () => {
     setBusy(true);
     try {
-      const res = await api.post(`/api/projects/${projectId}/video/prepare`, {
+      const res = await api.post<any>(`/api/projects/${projectId}/video/prepare`, {
         scriptId: cfg.scriptId,
         styleId: cfg.styleId,
         referenceProfileId: cfg.profileId || null,
@@ -78,12 +84,50 @@ export default function VideoStudio() {
         aspectRatio: cfg.aspectRatio,
         resolution: cfg.resolution,
       });
-      setChecks((res as any).checks ?? []);
-      push({ title: 'Production prepared', description: 'Compatibility checks passed', tone: 'success' });
+      setChecks(res.checks ?? []);
+      if (res.plan || res.revision) {
+        setPrepared({ plan: res.plan ?? null, revision: res.revision ?? null, signature: cfgSignature });
+      }
+      setApprovedSignature(null);
+      push({ title: 'Production plan prepared', description: 'Compatibility checks passed. Review and approve the plan before starting render.', tone: 'success' });
       await detail.reload(true);
     } catch (err: any) {
       setChecks(err.payload?.checks ?? null);
-      push({ title: 'Cannot render this combination', description: err.message, tone: 'error' });
+      push({ title: 'Cannot prepare this combination', description: err.message, tone: 'error' });
+    } finally { setBusy(false); }
+  };
+
+  const approvePlanRevision = async () => {
+    if (!projectId || !prepared?.revision || !planFreshForCfg) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/projects/${projectId}/video/approve`, {
+        planRevisionId: prepared.revision.id,
+        contentHash: prepared.revision.content_hash,
+      });
+      setApprovedSignature(cfgSignature);
+      push({ title: 'Plan revision approved', description: `Revision ${prepared.revision.revision_number} locked for render.`, tone: 'success' });
+    } catch (err: any) {
+      push({ title: 'Could not approve plan', description: err.message, tone: 'error' });
+    } finally { setBusy(false); }
+  };
+
+  const startFinalRender = async () => {
+    if (!projectId || !prepared?.revision || !isApprovedForCfg) return;
+    setBusy(true);
+    try {
+      const res = await api.post<{ job: any }>(
+        `/api/projects/${projectId}/video/render`,
+        {
+          planRevisionId: prepared.revision.id,
+          contentHash: prepared.revision.content_hash,
+        },
+        { headers: { 'Idempotency-Key': `${projectId}:${prepared.revision.id}:${prepared.revision.content_hash}` } },
+      );
+      push({ title: 'Render job started', tone: 'success' });
+      if (res.job?.id) setParams({ project: projectId, job: res.job.id });
+    } catch (err: any) {
+      push({ title: 'Render unavailable', description: err.message, tone: 'error' });
     } finally { setBusy(false); }
   };
 
@@ -126,7 +170,7 @@ export default function VideoStudio() {
 
   if (projects.loading) return <Skeleton className="h-96" />;
   if (!projects.data?.projects.length) {
-    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<Link to="/app/studios/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>} /></Card>;
+    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<ButtonLink to="/app/studios/projects" variant="primary" size="sm">Go to projects</ButtonLink>} /></Card>;
   }
 
   return (
@@ -205,11 +249,50 @@ export default function VideoStudio() {
               <ul className="mt-2 space-y-1.5">
                 {checks.map((c) => (
                   <li key={c.key} className="flex items-start gap-2 text-[12px]">
-                    <span className={cx('mt-0.5', c.pass ? 'text-success' : 'text-danger')}>{c.pass ? <Icon.check size={12} /> : <Icon.x size={12} />}</span>
+                    <span className={cx('mt-0.5', c.pass ? 'text-success-ink' : 'text-danger-ink')}>{c.pass ? <Icon.check size={12} /> : <Icon.x size={12} />}</span>
                     <span className="flex-1"><span>{c.label}</span><span className="ml-1.5 text-muted">{c.detail}</span></span>
                   </li>
                 ))}
               </ul>
+            </Card>
+          )}
+
+          {prepared?.revision && (
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold">Production Plan Gate</h3>
+                <Badge tone={isApprovedForCfg ? 'success' : 'warn'}>
+                  {!planFreshForCfg ? 'Needs re-validation' : isApprovedForCfg ? 'Approved' : 'Awaiting approval'}
+                </Badge>
+              </div>
+              <div className="text-[11.5px] text-muted space-y-1">
+                <div>Revision <span className="font-mono text-ink">v{prepared.revision.revision_number}</span></div>
+                <div className="truncate font-mono text-[10.5px]">Hash: {String(prepared.revision.content_hash).slice(0, 16)}…</div>
+              </div>
+              {!planFreshForCfg && (
+                <Alert tone="warn">Configuration changed since the last validation. Validate again before approving.</Alert>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant={isApprovedForCfg ? 'secondary' : 'primary'}
+                  disabled={!planFreshForCfg || isApprovedForCfg}
+                  loading={busy}
+                  onClick={approvePlanRevision}
+                >
+                  {isApprovedForCfg ? 'Plan approved' : 'Approve plan'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!isApprovedForCfg}
+                  loading={busy}
+                  icon={<Icon.play size={13} />}
+                  onClick={startFinalRender}
+                >
+                  Render video
+                </Button>
+              </div>
             </Card>
           )}
 
@@ -351,7 +434,7 @@ export default function VideoStudio() {
                       {(job.data.events ?? []).map((e: any) => (
                         <div key={e.id} className="flex gap-2 px-1 py-1 font-mono text-[11px]">
                           <span className="w-[54px] shrink-0 text-muted">{new Date(e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-                          <span className={cx('w-[62px] shrink-0', e.type === 'error' || e.type === 'qa_fail' ? 'text-danger' : e.type === 'completed' || e.type === 'qa_pass' ? 'text-success' : e.type === 'warn' ? 'text-warn' : 'text-muted')}>{e.type}</span>
+                          <span className={cx('w-[62px] shrink-0', e.type === 'error' || e.type === 'qa_fail' ? 'text-danger-ink' : e.type === 'completed' || e.type === 'qa_pass' ? 'text-success-ink' : e.type === 'warn' ? 'text-warn-ink' : 'text-muted')}>{e.type}</span>
                           <span className="flex-1 leading-5">{e.message}</span>
                         </div>
                       ))}

@@ -16,6 +16,8 @@ export default function Projects() {
   const [status, setStatus] = useState<'active' | 'archived'>('active');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', description: '', format: 'short', language: 'en', niche: '', aspectRatio: '9:16' });
   const [confirmDelete, setConfirmDelete] = useState<Project | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: '', description: '', format: 'short', language: 'en', niche: '', aspectRatio: '9:16' });
@@ -130,8 +132,23 @@ export default function Projects() {
                   trigger={<IconButton label="Project actions"><Icon.more size={16} /></IconButton>}
                   items={[
                     { label: 'Open project', icon: <Icon.arrowRight size={14} />, onClick: () => navigate(`/app/studios/projects/${p.id}`) },
+                    {
+                      label: 'Edit details',
+                      icon: <Icon.edit size={14} />,
+                      onClick: () => {
+                        setEditForm({
+                          name: p.name,
+                          description: p.description ?? '',
+                          format: p.format,
+                          language: p.language,
+                          niche: p.niche ?? '',
+                          aspectRatio: p.aspect_ratio ?? '9:16',
+                        });
+                        setEditingProject(p);
+                      },
+                    },
                     { label: 'Duplicate', icon: <Icon.copy size={14} />, onClick: () => act(p, 'duplicate') },
-                    { label: p.status === 'archived' ? 'Restore' : 'Archive', icon: <Icon.layers size={14} />, onClick: () => act(p, p.status === 'archived' ? 'restore' : 'archive') },
+                    { label: p.status === 'archived' ? 'Restore' : 'Archive', icon: <Icon.archive size={14} />, onClick: () => act(p, p.status === 'archived' ? 'restore' : 'archive') },
                     { label: 'Delete', icon: <Icon.trash size={14} />, danger: true, onClick: () => act(p, 'delete') },
                   ]}
                 />
@@ -195,6 +212,80 @@ export default function Projects() {
                 <option value="9:16">9:16 vertical</option>
                 <option value="16:9">16:9 landscape</option>
                 <option value="1:1">1:1 square</option>
+              </Select>
+            </Field>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingProject)}
+        onClose={() => setEditingProject(null)}
+        title="Edit project"
+        description="Update title, description, target format, language, or aspect ratio."
+        footer={
+          <>
+            <Button onClick={() => setEditingProject(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!editForm.name.trim()}
+              onClick={async () => {
+                if (!editingProject) return;
+                setBusy(true);
+                try {
+                  await api.patch(`/api/projects/${editingProject.id}`, {
+                    name: editForm.name.trim(),
+                    title: editForm.name.trim(),
+                    description: editForm.description,
+                    format: editForm.format,
+                    language: editForm.language,
+                    niche: editForm.niche,
+                    aspectRatio: editForm.aspectRatio,
+                  });
+                  push({ title: 'Project updated', tone: 'success' });
+                  setEditingProject(null);
+                  await reload(true);
+                } catch (err: any) {
+                  push({ title: 'Could not update project', description: err.message, tone: 'error' });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Project name" required>
+            <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} autoFocus />
+          </Field>
+          <Field label="Description">
+            <Textarea rows={3} value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Format">
+              <Select value={editForm.format} onChange={(e) => setEditForm({ ...editForm, format: e.target.value })}>
+                <option value="short">Short (under 60s)</option>
+                <option value="long">Long form</option>
+              </Select>
+            </Field>
+            <Field label="Language">
+              <Select value={editForm.language} onChange={(e) => setEditForm({ ...editForm, language: e.target.value })}>
+                {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+              </Select>
+            </Field>
+            <Field label="Niche">
+              <Input value={editForm.niche} onChange={(e) => setEditForm({ ...editForm, niche: e.target.value })} />
+            </Field>
+            <Field label="Aspect ratio">
+              <Select value={editForm.aspectRatio} onChange={(e) => setEditForm({ ...editForm, aspectRatio: e.target.value })}>
+                <option value="9:16">9:16 vertical</option>
+                <option value="16:9">16:9 landscape</option>
+                <option value="1:1">1:1 square</option>
+                <option value="4:5">4:5 portrait</option>
               </Select>
             </Field>
           </div>

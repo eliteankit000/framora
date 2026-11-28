@@ -401,6 +401,26 @@ export function assertStyleCanRender(
     WHERE s.id = ? AND s.deleted_at IS NULL
   `).get(styleId) as any;
 
+  return evaluateStyleRenderEligibility(style, adapterHash);
+}
+
+export async function assertStyleCanRenderTx(
+  tx: { get<T = any>(sql: string, params?: unknown[]): Promise<T | undefined> },
+  styleId: string,
+  adapterHash: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const style = await tx.get<any>(
+    `SELECT s.*, sk.checksum as package_checksum, ad.adapter_hash
+     FROM animation_styles s
+     LEFT JOIN animation_skills sk ON s.skill_package_id = sk.id
+     LEFT JOIN style_adapters ad ON s.current_adapter_id = ad.id
+     WHERE s.id = ? AND s.deleted_at IS NULL`,
+    [styleId],
+  );
+  return evaluateStyleRenderEligibility(style, adapterHash);
+}
+
+function evaluateStyleRenderEligibility(style: any, adapterHash: string): { ok: boolean; reason?: string } {
   if (!style) {
     return { ok: false, reason: 'Style not found or deleted' };
   }

@@ -1,5 +1,15 @@
 export type ApiError = { message: string; status: number; payload?: any };
 
+export function parseJsonSafe<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value !== 'string') return value as T;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 async function request<T>(method: string, url: string, body?: unknown, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   let payload: BodyInit | undefined;
@@ -25,7 +35,36 @@ export const api = {
   post: <T>(url: string, body?: unknown, init?: RequestInit) => request<T>('POST', url, body, init),
   patch: <T>(url: string, body?: unknown) => request<T>('PATCH', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
-  upload: <T>(url: string, form: FormData) => request<T>('POST', url, form),
+  upload: <T>(url: string, form: FormData, onProgress?: (percent: number) => void) => {
+    if (!onProgress) return request<T>('POST', url, form);
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        onProgress(100);
+        let data: any = null;
+        try {
+          data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          data = xhr.responseText;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data as T);
+        } else {
+          const message = (data && typeof data === 'object' && 'error' in data ? data.error : null) ?? `Request failed (${xhr.status})`;
+          reject({ message, status: xhr.status, payload: data } satisfies ApiError);
+        }
+      };
+      xhr.onerror = () => reject({ message: 'Network error during upload', status: 0 } satisfies ApiError);
+      xhr.send(form);
+    });
+  },
 };
 
 export type User = {
@@ -125,6 +164,13 @@ export interface StructuredParts {
   suggestedActions?: string[];
   motionStyle?: string;
   aspectRatio?: string;
+  planId?: string;
+  version?: number;
+  targetDurationSeconds?: number;
+  timingSource?: string;
+  missingInformation?: string[];
+  unsupportedRequests?: Array<{ feature?: string; name?: string; reason: string }>;
+  analysis?: Record<string, any>;
 }
 
 export interface MessageItem {
@@ -244,16 +290,23 @@ export const workspaceApi = {
   search: (query: string) =>
     api.get<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`),
 
+  // Conversation plans
+  getLatestPlan: (conversationId: string) =>
+    api.get<{ plan: any; planningJob?: any }>(`/api/conversations/${conversationId}/plans/latest`),
+  listPlans: (conversationId: string) =>
+    api.get<{ plans: any[] }>(`/api/conversations/${conversationId}/plans`),
+
   // Storage
-  uploadAsset: async (file: File, options?: { conversationId?: string; projectId?: string; kind?: string }) => {
+  uploadAsset: async (file: File, options?: { conversationId?: string; projectId?: string; kind?: string }, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
     if (options?.conversationId) fd.append('conversationId', options.conversationId);
     if (options?.projectId) fd.append('projectId', options.projectId);
     if (options?.kind) fd.append('kind', options.kind);
-    return api.upload<{ asset: { id: string; filename: string; original_name: string; size: number; downloadUrl: string } }>(
+    return api.upload<{ asset: { id: string; filename: string; original_name: string; size: number; downloadUrl: string; kind?: string; status?: string } }>(
       '/api/storage/upload',
-      fd
+      fd,
+      onProgress,
     );
   },
 };

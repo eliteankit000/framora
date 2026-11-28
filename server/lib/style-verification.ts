@@ -55,6 +55,21 @@ export function hasIsolatedStyleVerification(styleId: string): boolean {
   const row = db.prepare(
     `SELECT status, results FROM style_tests WHERE style_id = ? AND status = 'isolated_verified' ORDER BY created_at DESC LIMIT 1`,
   ).get(styleId) as { status: string; results: any } | undefined;
+  return parseIsolatedVerificationRow(row);
+}
+
+export async function hasIsolatedStyleVerificationTx(
+  tx: { get<T = any>(sql: string, params?: unknown[]): Promise<T | undefined> },
+  styleId: string,
+): Promise<boolean> {
+  const row = await tx.get<{ status: string; results: any }>(
+    `SELECT status, results FROM style_tests WHERE style_id = ? AND status = 'isolated_verified' ORDER BY created_at DESC LIMIT 1`,
+    [styleId],
+  );
+  return parseIsolatedVerificationRow(row);
+}
+
+function parseIsolatedVerificationRow(row: { status: string; results: any } | undefined): boolean {
   if (!row) return false;
   try {
     const result = typeof row.results === 'string' ? JSON.parse(row.results) : row.results;

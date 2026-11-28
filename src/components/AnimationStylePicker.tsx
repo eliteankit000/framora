@@ -182,6 +182,7 @@ export function AnimationStylePicker({ selectedStyleId, onSelect }: Props) {
           aria-labelledby="animation-style-picker-title"
           aria-modal="false"
           aria-hidden={!open}
+          inert={!open || closing ? true : undefined}
           onKeyDown={handlePanelKeyDown}
           className={cx('style-picker-panel fixed z-[70] flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl', closing && 'style-picker-panel-closing', !open && 'pointer-events-none')}
           style={{ left: position.left, bottom: position.bottom, width: position.width, maxHeight: position.maxHeight }}

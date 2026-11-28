@@ -5,16 +5,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { PostgresClientBridge } from '../server/lib/pg-client.ts';
 
-test('PostgresClientBridge reports worker startup failure when migrations directory is missing', () => {
+test('PostgresClientBridge reports worker startup failure fast when migrations directory is missing', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'framora-pg-fail-'));
   try {
+    const start = Date.now();
     assert.throws(
       () => new PostgresClientBridge({
         migrationsDir: path.join(tempDir, 'nonexistent-migrations'),
         startupTimeoutMs: 15000,
       }),
-      /Worker startup failed/,
+      /Worker startup failed: Migrations directory not found/,
     );
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed < 5000, `Expected missing migrationsDir to fail fast before PGlite init, took ${elapsed}ms`);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
