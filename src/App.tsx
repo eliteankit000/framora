@@ -1,6 +1,5 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import AppShell from './components/AppShell';
-import ClaudeCodeShell from './claude-shell/ClaudeCodeShell';
 import Landing from './pages/Landing';
 import { SignIn, SignUp } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
@@ -48,35 +47,53 @@ function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: b
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<ClaudeCodeShell />} />
-      <Route path="/code" element={<ClaudeCodeShell />} />
-      <Route path="/app" element={<ClaudeCodeShell />} />
-      <Route path="/app/chat" element={<ClaudeCodeShell />} />
-      <Route path="/app/code" element={<ClaudeCodeShell />} />
-      <Route path="/classic" element={<Landing />} />
+      <Route path="/" element={<Landing />} />
+      <Route path="/code" element={<Navigate to="/app/chat" replace />} />
+      <Route path="/classic" element={<Navigate to="/" replace />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignUp />} />
+
+      {/* One authenticated application shell: chat is the default creative entry point. */}
       <Route
-        path="/app/studios"
+        path="/app"
         element={
           <RequireAuth>
             <AppShell />
           </RequireAuth>
         }
       >
-        <Route index element={<Projects />} />
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="projects" element={<Projects />} />
+        <Route index element={<Navigate to="/app/chat" replace />} />
+        <Route path="chat" element={<ChatWorkspace />} />
+        <Route path="code" element={<Navigate to="/app/chat" replace />} />
+
+        {/* Backward-compatible paths redirect to the canonical studio routes. */}
+        <Route path="projects" element={<Navigate to="/app/studios/projects" replace />} />
         <Route path="projects/:projectId" element={<ProjectWorkspace />} />
-        <Route path="script" element={<ScriptStudio />} />
-        <Route path="dna" element={<DnaAnalyzer />} />
-        <Route path="references" element={<ReferenceStudio />} />
-        <Route path="video" element={<VideoStudio />} />
-        <Route path="library" element={<Library />} />
-        <Route path="templates" element={<Templates />} />
-        <Route path="queue" element={<RenderQueue />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="admin" element={<RequireAuth admin><Admin /></RequireAuth>} />
+        <Route path="script" element={<Navigate to="/app/studios/script" replace />} />
+        <Route path="dna" element={<Navigate to="/app/studios/dna" replace />} />
+        <Route path="references" element={<Navigate to="/app/studios/references" replace />} />
+        <Route path="video" element={<Navigate to="/app/studios/video" replace />} />
+        <Route path="library" element={<Navigate to="/app/studios/library" replace />} />
+        <Route path="templates" element={<Navigate to="/app/studios/templates" replace />} />
+        <Route path="queue" element={<Navigate to="/app/studios/queue" replace />} />
+        <Route path="settings" element={<Navigate to="/app/studios/settings" replace />} />
+        <Route path="admin" element={<Navigate to="/app/studios/admin" replace />} />
+
+        <Route path="studios" element={<Outlet />}>
+          <Route index element={<Navigate to="/app/studios/projects" replace />} />
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:projectId" element={<ProjectWorkspace />} />
+          <Route path="script" element={<ScriptStudio />} />
+          <Route path="dna" element={<DnaAnalyzer />} />
+          <Route path="references" element={<ReferenceStudio />} />
+          <Route path="video" element={<VideoStudio />} />
+          <Route path="library" element={<Library />} />
+          <Route path="templates" element={<Templates />} />
+          <Route path="queue" element={<RenderQueue />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="admin" element={<RequireAuth admin><Admin /></RequireAuth>} />
+        </Route>
       </Route>
       <Route
         path="*"
