@@ -48,7 +48,7 @@ export default function Settings() {
       <PageHeader title="Settings" description="Account, security, usage and data controls." />
 
       <div className="grid gap-5 lg:grid-cols-[190px_1fr]">
-        <div className="flex gap-1 overflow-x-auto lg:flex-col">
+        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto lg:flex-col">
           {[
             { id: 'profile', label: 'Profile', icon: 'user' as const },
             { id: 'security', label: 'Security', icon: 'lock' as const },
@@ -59,6 +59,8 @@ export default function Settings() {
             return (
               <button
                 key={t.id}
+                type="button"
+                aria-current={tab === t.id ? 'page' : undefined}
                 onClick={() => setTab(t.id as any)}
                 className={cx('flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors', tab === t.id ? 'bg-surface font-medium text-ink border border-line shadow-xs' : 'text-muted hover:bg-hover/60 hover:text-ink border border-transparent')}
               >
@@ -66,7 +68,7 @@ export default function Settings() {
               </button>
             );
           })}
-        </div>
+        </nav>
 
         <div className="min-w-0 space-y-4">
           {tab === 'profile' && (
@@ -88,7 +90,7 @@ export default function Settings() {
                 <Field label="Avatar colour">
                   <div className="flex gap-2">
                     {colors.map((c) => (
-                      <button key={c} onClick={() => setProfile({ ...profile, avatarColor: c })} aria-label={`Use ${c}`} className={cx('h-7 w-7 rounded-full border-2 transition-all', profile.avatarColor === c ? 'border-ink scale-110' : 'border-transparent')} style={{ background: c }} />
+                      <button key={c} type="button" aria-pressed={profile.avatarColor === c} onClick={() => setProfile({ ...profile, avatarColor: c })} aria-label={`Select avatar colour ${c}`} className={cx('h-7 w-7 rounded-full border-2 transition-all', profile.avatarColor === c ? 'border-ink scale-110' : 'border-transparent')} style={{ background: c }} />
                     ))}
                   </div>
                 </Field>
@@ -260,6 +262,7 @@ function MfaControl({ mfaEnabled }: { mfaEnabled: boolean }) {
           <div className="flex flex-wrap gap-2">
             <Input
               type="password"
+              aria-label="Current password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Current password"
@@ -267,6 +270,7 @@ function MfaControl({ mfaEnabled }: { mfaEnabled: boolean }) {
             />
             {mfaEnabled && (
               <Input
+                aria-label="Current 6-digit MFA code"
                 value={currentMfaCode}
                 onChange={(e) => setCurrentMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="Current 6-digit code"
@@ -291,7 +295,7 @@ function MfaControl({ mfaEnabled }: { mfaEnabled: boolean }) {
           <p className="text-[12px] text-muted">Add this secret to your authenticator, then confirm a code.</p>
           <code className="mt-1.5 block break-all rounded-sm border border-line bg-surface px-2 py-1.5 font-mono text-[11.5px]">{enrollment.secret}</code>
           <div className="mt-2 flex gap-2">
-            <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="123456" className="w-[130px] font-mono tracking-[0.25em]" />
+            <Input aria-label="Confirmation 6-digit MFA code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="123456" className="w-[130px] font-mono tracking-[0.25em]" />
             <Button size="sm" onClick={async () => {
               try {
                 const res = await api.post<{ ok: boolean; recoveryCodes: string[] }>('/api/auth/mfa/confirm', { code });

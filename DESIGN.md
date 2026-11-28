@@ -44,16 +44,21 @@
 | `bg` | `#FAF9F6` | Primary warm-cream canvas |
 | `sidebar` | `#F5F4F0` | Transforming sidebar & subtle surface |
 | `surface` | `#FFFFFF` | Cards, panels, modals, inputs |
+| `subtle` | `#ECEAE5` | Active navigation fills, user chat bubbles, metric/progress tracks |
 | `ink` | `#262624` | Primary charcoal body/heading text |
-| `muted` | `#66636D` | Secondary labels, metadata, captions |
+| `ink-hover` / `ink-active` | `#3A3A37` / `#2F2F2C` | Primary ink button hover and pressed states |
+| `muted` | `#66636D` | Secondary labels, metadata, captions (`5.59:1` on `bg`, `5.88:1` on `surface`) |
 | `line` | `#E8E6E1` | Hairline 1px borders and dividers |
-| `accent` | `#6244C5` | Primary owner-approved FRAMORA violet accent |
+| `line-strong` | `#D8D4CC` | Card/dropzone hover borders and subtle indicators |
+| `control` | `#8E8A84` | Toggle track off-state (`3.43:1` WCAG 1.4.11 UI contrast on `surface`) |
+| `media` | `#1D1D1C` | Video letterbox frame exclusively inside `MediaPlayer` |
+| `accent` | `#6244C5` | Primary owner-approved FRAMORA violet accent (`6.66:1` white-on-accent) |
 | `accentsoft` | `#F0EDFF` | Soft violet tint (active badges, subtle accent fills) |
 | `hover` | `#F0EFEB` | Subtle warm hover surface |
-| `success` / `successsoft` | `#39845A` / `#EAF3ED` | Verified/pass states |
-| `danger` / `dangersoft` | `#C45454` / `#FBEDED` | Error/rejected states |
-| `warn` / `warnsoft` | `#B07D2B` / `#FAF1E2` | Caution/pending states |
-| `info` / `infosoft` | `#4A6FA5` / `#EDF1F8` | Informational states |
+| `success` / `successsoft` / `success-ink` | `#39845A` / `#EAF3ED` / `#2A6845` | Verified/pass fill/icon, tint, and WCAG AA (`5.86:1`) status ink |
+| `danger` / `dangersoft` / `danger-ink` | `#C45454` / `#FBEDED` / `#B53D3D` | Error/rejected fill/icon, tint, and WCAG AA (`4.98:1`) status ink |
+| `warn` / `warnsoft` / `warn-ink` | `#B07D2B` / `#FAF1E2` / `#8A5E18` | Caution/pending fill/icon, tint, and WCAG AA (`5.07:1`) status ink |
+| `info` / `infosoft` | `#4A6FA5` / `#EDF1F8` | Informational states (`4.51:1` on `infosoft`) |
 
 *(Note: `tailwind.config.js` retains a legacy `cc` object mapped to `var(--cc-*)` solely so `src/claude-shell/` continues to compile cleanly while unmounted. Active components under `src/` must never reference `cc-*` utilities or `var(--cc-*)`.)*
 
@@ -72,7 +77,11 @@
 2. **Brand Lockups (`public/`):** Use `Logo` (`src/components/logo.tsx` referencing `/framora-logo.svg` and `/framora-icon.svg`). Do not rebrand to legacy `VISTOON` in active UI copy or visual marks.
 3. **Motion & Reduced Motion (`src/styles.css`, `tailwind.config.js`):** Honor `@media (prefers-reduced-motion: reduce)` (`animation: none !important; transition: none !important;`), restricting sidebar/panel animations to GPU-friendly opacity, transform, or bounded sidebar width transitions.
 4. **Creator Terminology:** Avoid exposing developer/Git wording (`new session`, `search sessions`, `create pr`, `pull request`, `git diff`) in customer-facing JSX copy.
-5. **Accessibility Baseline:** Maintain visible `:focus-visible` outlines (`2px solid #6244c5`), explicit `aria-current="page"` on active navigation links, `aria-expanded` on disclosures/menus, and keyboard dismissal (`Esc`). Contrast audit against WCAG 2.2 AA (`UX-003`) remains tracked as a required pre-launch verification milestone.
+5. **Accessibility Baseline (`UI-03`):**
+   - Landmarks & Heading Structure: Every route provides a `<main>` landmark, a skip-to-main-content link (`Landing.tsx`, `AppShell.tsx`), a single visible `<h1>`, and non-skipping heading hierarchy (`EmptyState` defaults to `<h2>`).
+   - Focus & Overlays: Visible `:focus-visible` outlines (`2px solid #6244c5`), shared `useDialogA11y` focus movement, `Tab` focus trapping, `Escape` dismissal, and trigger focus restoration across `Modal`, `ConfirmDialog`, and mobile `AppShell` navigation drawer.
+   - Interactive Semantics & Forms: Explicit `aria-current="page"` on active navigation links, `aria-expanded`/`aria-controls`/`Arrow` key support on `Dropdown` and `Tabs`, `aria-pressed` on `Segmented` and toggle lists, `Field`/`Input`/`Textarea`/`Select`/`Switch` automatic `id` and `aria-describedby` wiring, accessible status/error `Alert` and `ToastProvider` live regions, and non-blocking `ConfirmDialog` replacing `window.confirm()`.
+   - Palette Contrast & Remaining Verification: Normal text and semantic `-ink` badge/alert tokens clear WCAG 2.2 AA (`>= 4.5:1`) and `Switch` off-track `control` `#8E8A84` clears `>= 3.0:1` UI component contrast in automated checks. Manual screen-reader / assistive-technology (NVDA, VoiceOver, JAWS) evaluation (`UX-003`) remains required prior to production sign-off.
 
 ---
 

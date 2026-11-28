@@ -146,7 +146,7 @@ export default function ChatWorkspace() {
         {!conversation.error && (conversation.loading || !conversationMatchesProject) ? (
           <div className="space-y-5 pt-4"><Skeleton className="ml-auto h-16 max-w-[76%] rounded-2xl" /><Skeleton className="h-36 max-w-[88%] rounded-xl" /></div>
         ) : conversation.error ? (
-          <Card role="alert" className="border-danger/30 bg-dangersoft p-4 text-sm text-danger">{conversation.error}</Card>
+          <Card role="alert" className="border-danger/30 bg-dangersoft p-4 text-sm text-danger-ink">{conversation.error}</Card>
         ) : !conversation.data?.messages.length ? (
           <div className="flex min-h-full flex-col justify-center pb-5">
             <div className="mx-auto w-full max-w-[560px] px-2 text-center">
@@ -169,7 +169,7 @@ export default function ChatWorkspace() {
           return (
             <article key={message.id} className={assistant ? 'flex justify-start gap-3' : 'flex justify-end'}>
               {assistant && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/15 bg-accentsoft text-accent" aria-label="FRAMORA"><Icon.sparkles size={14} /></span>}
-              <div className={cx(assistant ? 'w-full max-w-[94%] pb-1 sm:max-w-[88%]' : 'max-w-[86%] rounded-2xl bg-[#EEECE7] px-4 py-3 text-ink sm:max-w-[78%]')}>
+              <div className={cx(assistant ? 'w-full max-w-[94%] pb-1 sm:max-w-[88%]' : 'max-w-[86%] rounded-2xl bg-subtle px-4 py-3 text-ink sm:max-w-[78%]')}>
                 <div className={cx('mb-1.5 flex items-center gap-2 text-[10.5px] text-muted', !assistant && 'justify-end')}>
                   <span className="font-medium text-ink">{assistant ? 'FRAMORA' : 'You'}</span>
                   <span aria-hidden="true">·</span><time>{timeAgo(message.created_at)}</time>

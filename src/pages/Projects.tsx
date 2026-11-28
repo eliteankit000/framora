@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icons';
 import { Badge, Button, Card, Dropdown, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Skeleton, Textarea, cx, useToast } from '../components/ui';
-import { ListSkeleton } from '../components/shared';
+import { ConfirmDialog, ListSkeleton } from '../components/shared';
 import { useApi } from '../lib/hooks';
 import { api, LANGUAGES } from '../lib/api';
 import { timeAgo } from '../lib/format';
@@ -16,6 +16,7 @@ export default function Projects() {
   const [status, setStatus] = useState<'active' | 'archived'>('active');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<Project | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: '', description: '', format: 'short', language: 'en', niche: '', aspectRatio: '9:16' });
   const { data, loading, error, reload, setData } = useApi<{ projects: Project[] }>(`/api/projects?status=${status}`, [status]);
@@ -53,13 +54,21 @@ export default function Projects() {
     }
   };
 
+  const executeDelete = async (p: Project) => {
+    try {
+      setData((prev) => ({ projects: (prev?.projects ?? []).filter((x) => x.id !== p.id) }));
+      await api.del(`/api/projects/${p.id}`);
+      push({ title: 'Project deleted', tone: 'success' });
+    } catch (err: any) {
+      push({ title: 'Action failed', description: err.message, tone: 'error' });
+      await reload(true);
+    }
+  };
+
   const act = async (p: Project, action: 'archive' | 'restore' | 'delete' | 'duplicate') => {
     try {
       if (action === 'delete') {
-        if (!confirm(`Delete “${p.name}” and all of its scripts, assets and renders? This cannot be undone.`)) return;
-        setData((prev) => ({ projects: (prev?.projects ?? []).filter((x) => x.id !== p.id) }));
-        await api.del(`/api/projects/${p.id}`);
-        push({ title: 'Project deleted', tone: 'success' });
+        setConfirmDelete(p);
       } else if (action === 'archive' || action === 'restore') {
         setData((prev) => ({ projects: (prev?.projects ?? []).filter((x) => x.id !== p.id) }));
         await api.patch(`/api/projects/${p.id}`, { status: action === 'archive' ? 'archived' : 'active' });
@@ -85,17 +94,19 @@ export default function Projects() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Segmented
+          label="Project status filter"
           value={status}
           onChange={(v) => setStatus(v)}
           options={[{ id: 'active', label: 'Active' }, { id: 'archived', label: 'Archived' }]}
         />
         <div className="relative ml-auto w-full sm:w-[260px]">
+          <label htmlFor="projects-search" className="sr-only">Search projects</label>
           <Icon.search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects…" className="pl-8" />
+          <Input id="projects-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects…" className="pl-8" />
         </div>
       </div>
 
-      {error && <Card className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger">{error}</Card>}
+      {error && <Card role="alert" className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger-ink">{error}</Card>}
 
       {loading ? <ListSkeleton rows={4} /> : filtered.length === 0 ? (
         <Card>
@@ -112,7 +123,7 @@ export default function Projects() {
             <Card key={p.id} className={cx('group relative flex flex-col p-4 transition-shadow hover:shadow-sm', p.id.startsWith('temp-') && 'opacity-70')}>
               <div className="flex items-start justify-between gap-2">
                 <Link to={`/app/studios/projects/${p.id}`} className="min-w-0 flex-1">
-                  <h3 className="truncate text-[14px] font-medium hover:underline decoration-line underline-offset-2">{p.name}</h3>
+                  <h2 className="truncate text-[14px] font-medium hover:underline decoration-line underline-offset-2">{p.name}</h2>
                 </Link>
                 <Dropdown
                   align="right"
@@ -189,6 +200,16 @@ export default function Projects() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        danger
+        title={`Delete “${confirmDelete?.name ?? ''}”?`}
+        description="Scripts, assets, storyboards and render outputs for this project are removed from private storage. This cannot be undone."
+        confirmLabel="Delete project"
+        onConfirm={() => { if (confirmDelete) void executeDelete(confirmDelete); }}
+      />
     </div>
   );
 }

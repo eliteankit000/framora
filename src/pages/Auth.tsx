@@ -62,7 +62,7 @@ export function SignIn() {
         <p className="text-[11.5px] text-muted">Controlled beta · light theme only</p>
       </div>
 
-      <div className="flex items-center justify-center px-5 py-12">
+      <main id="main-content" className="flex items-center justify-center px-5 py-12">
         <div className="w-full max-w-[380px]">
           <div className="mb-6 lg:hidden"><Logo size={26} /></div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in to FRAMORA</h1>
@@ -101,7 +101,7 @@ export function SignIn() {
             No account? <Link to="/signup" className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Create one</Link>
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
@@ -133,7 +133,7 @@ export function SignUp() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-5 py-12">
+    <main id="main-content" className="flex min-h-screen items-center justify-center px-5 py-12">
       <div className="w-full max-w-[400px]">
         <Link to="/" className="mb-7 inline-flex"><Logo size={26} /></Link>
         <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Create your workspace</h1>
@@ -148,10 +148,15 @@ export function SignUp() {
           <Field label="Password" hint="At least 10 characters. Breached-password screening is enabled where the auth provider supports it.">
             <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••••" required minLength={10} />
           </Field>
-          <div className="flex gap-1">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <span key={i} className={cx('h-1 flex-1 rounded-full', i < strength ? (strength >= 3 ? 'bg-success' : 'bg-accent') : 'bg-line')} />
-            ))}
+          <div>
+            <div className="flex gap-1" aria-hidden="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <span key={i} className={cx('h-1 flex-1 rounded-full', i < strength ? (strength >= 3 ? 'bg-success' : 'bg-accent') : 'bg-line')} />
+              ))}
+            </div>
+            <p className="mt-1 text-[11.5px] text-muted" aria-live="polite">
+              {form.password ? `Password strength: ${['Very weak', 'Weak', 'Fair', 'Good', 'Strong'][strength]}` : 'Minimum 10 characters'}
+            </p>
           </div>
           <Field label="Confirm password">
             <Input type="password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} placeholder="••••••••••" required />
@@ -167,6 +172,6 @@ export function SignUp() {
           Already have an account? <Link to="/signin" className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Sign in</Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

@@ -136,7 +136,7 @@ export default function ScriptStudio() {
         actions={
           <>
             <div className="w-[190px]">
-              <Select value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
+              <Select aria-label="Select project" value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
                 <option value="" disabled>Select project…</option>
                 {projects.data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </Select>
@@ -157,6 +157,8 @@ export default function ScriptStudio() {
                 {(scripts.data?.scripts ?? []).map((s) => (
                   <button
                     key={s.id}
+                    type="button"
+                    aria-pressed={selected?.id === s.id}
                     onClick={() => setParams({ project: projectId, script: s.id })}
                     className={cx(
                       'flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] transition-colors',
@@ -164,8 +166,8 @@ export default function ScriptStudio() {
                     )}
                   >
                     <span className="max-w-[160px] truncate">{s.title}</span>
-                    <span className="font-mono text-[10.5px] opacity-70">v{s.version}</span>
-                    {s.count_pass ? <Icon.check size={11} className="text-success" /> : null}
+                    <span className="font-mono text-[10.5px] text-muted">v{s.version}</span>
+                    {s.count_pass ? <Icon.check size={11} className="text-success-ink" /> : null}
                   </button>
                 ))}
                 <Link to={`/app/studios/projects/${projectId}?tab=script`} className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-muted hover:text-ink">All versions</Link>
@@ -186,6 +188,7 @@ export default function ScriptStudio() {
                 <Card className="overflow-hidden">
                   <div className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2.5">
                     <input
+                      aria-label="Script title"
                       className="min-w-[140px] flex-1 bg-transparent text-[13.5px] font-medium focus:outline-none"
                       value={selected.title}
                       onChange={(e) => setSelected({ ...selected, title: e.target.value })}
@@ -208,7 +211,7 @@ export default function ScriptStudio() {
                   />
                   <div className="flex flex-wrap items-center gap-2 border-t border-line bg-bg/60 px-3.5 py-2">
                     <span className="font-mono text-[11.5px] text-muted">{wordCount} words · {charCount} chars</span>
-                    <span className={cx('ml-1 inline-flex items-center gap-1 text-[11.5px]', measure?.pass ? 'text-success' : 'text-warn')}>
+                    <span className={cx('ml-1 inline-flex items-center gap-1 text-[11.5px]', measure?.pass ? 'text-success-ink' : 'text-warn-ink')}>
                       {measure ? `validator: ${measure.actual ?? measure.actualCount}/${measure.target ?? measure.targetCount}` : ''}
                       {measure?.pass ? <Icon.check size={11} /> : null}
                     </span>
@@ -250,7 +253,7 @@ export default function ScriptStudio() {
                             <span>{d.label}</span>
                             <span className="font-mono text-[11.5px] text-muted">{d.score}</span>
                           </div>
-                          <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#EFEDE8]">
+                          <div className="mt-1 h-1 overflow-hidden rounded-full bg-subtle">
                             <div className={cx('h-full rounded-full', d.score >= 85 ? 'bg-success' : d.score >= 70 ? 'bg-accent' : 'bg-danger')} style={{ width: `${d.score}%` }} />
                           </div>
                         </div>
@@ -284,7 +287,7 @@ export default function ScriptStudio() {
                     {measure ? (
                       <div className="space-y-3">
                         <div className="rounded-md border border-line bg-bg p-3 text-center">
-                          <div className={cx('font-mono text-[22px] font-semibold', measure.pass ? 'text-success' : 'text-danger')}>
+                          <div className={cx('font-mono text-[22px] font-semibold', measure.pass ? 'text-success-ink' : 'text-danger-ink')}>
                             {measure.actual ?? measure.actualCount} <span className="text-[13px] text-muted">/ {measure.target ?? measure.targetCount}</span>
                           </div>
                           <div className="mt-0.5 text-[11.5px] text-muted">{measure.targetType ?? measure.target_type} · {(measure.pass) ? 'exact match' : `${(measure.actual ?? 0) - (measure.target ?? 0) > 0 ? 'over' : 'under'} by ${Math.abs((measure.actual ?? 0) - (measure.target ?? 0))}`}</div>
@@ -311,7 +314,7 @@ export default function ScriptStudio() {
                   <div className="space-y-2">
                     {(scripts.data?.scripts ?? []).length === 0 ? <EmptyState icon={<Icon.clock size={16} />} title="No versions" className="py-8" /> : (
                       (scripts.data?.scripts ?? []).map((s) => (
-                        <button key={s.id} onClick={() => setParams({ project: projectId, script: s.id })} className={cx('w-full rounded-md border px-2.5 py-2 text-left transition-colors', selected?.id === s.id ? 'border-ink bg-bg' : 'border-line bg-surface hover:bg-hover/50')}>
+                        <button type="button" aria-pressed={selected?.id === s.id} key={s.id} onClick={() => setParams({ project: projectId, script: s.id })} className={cx('w-full rounded-md border px-2.5 py-2 text-left transition-colors', selected?.id === s.id ? 'border-ink bg-bg' : 'border-line bg-surface hover:bg-hover/50')}>
                           <div className="flex items-center justify-between">
                             <span className="text-[12px] font-medium">Version {s.version}</span>
                             <span className="text-[11px] text-muted">{timeAgo(s.updated_at)}</span>

@@ -21,17 +21,26 @@ const APPROVED_COLORS = {
   bg: '#FAF9F6',
   sidebar: '#F5F4F0',
   surface: '#FFFFFF',
+  subtle: '#ECEAE5',
   ink: '#262624',
+  'ink-hover': '#3A3A37',
+  'ink-active': '#2F2F2C',
   muted: '#66636D',
   line: '#E8E6E1',
+  'line-strong': '#D8D4CC',
+  control: '#8E8A84',
+  media: '#1D1D1C',
   accent: '#6244C5',
   accentsoft: '#F0EDFF',
   hover: '#F0EFEB',
   success: '#39845A',
+  'success-ink': '#2A6845',
   successsoft: '#EAF3ED',
   danger: '#C45454',
+  'danger-ink': '#B53D3D',
   dangersoft: '#FBEDED',
   warn: '#B07D2B',
+  'warn-ink': '#8A5E18',
   warnsoft: '#FAF1E2',
   info: '#4A6FA5',
   infosoft: '#EDF1F8',
@@ -132,7 +141,8 @@ function validateTokenFoundation() {
     const twRaw = fs.readFileSync(twPath, 'utf8');
     const twLines = twRaw.split('\n');
     for (const [token, expectedHex] of Object.entries(APPROVED_COLORS)) {
-      const tokenRe = new RegExp(`['"]?${token}['"]?\\s*:\\s*['"](#[0-9a-fA-F]{3,8})['"]`, 'i');
+      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tokenRe = new RegExp(`(?:^|[\\s,{])['"]?${escaped}['"]?\\s*:\\s*['"](#[0-9a-fA-F]{3,8})['"]`, 'i');
       const idx = twLines.findIndex((l) => tokenRe.test(l));
       if (idx === -1) {
         findings.push({

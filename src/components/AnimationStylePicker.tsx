@@ -206,15 +206,15 @@ export function AnimationStylePicker({ selectedStyleId, onSelect }: Props) {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3 scroll-thin">
-            {selectionError && <p role="alert" className="mb-3 rounded-lg border border-danger/20 bg-dangersoft px-3 py-2 text-[11px] text-danger">{selectionError}</p>}
+            {selectionError && <p role="alert" className="mb-3 rounded-lg border border-danger/20 bg-dangersoft px-3 py-2 text-[11px] text-danger-ink">{selectionError}</p>}
             {styles.loading ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Loading animation styles">
                 {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-[270px] rounded-xl" />)}
               </div>
             ) : styles.error ? (
               <div role="alert" className="rounded-xl border border-danger/20 bg-dangersoft p-4 text-center">
-                <p className="text-[12px] font-medium text-danger">Couldn’t load animation styles</p>
-                <p className="mt-1 text-[11px] text-danger/80">{styles.error}</p>
+                <p className="text-[12px] font-medium text-danger-ink">Couldn’t load animation styles</p>
+                <p className="mt-1 text-[11px] text-danger-ink">{styles.error}</p>
                 <Button size="sm" className="mt-3" icon={<Icon.refresh size={12} />} onClick={() => { void styles.reload(); }}>Retry</Button>
               </div>
             ) : !styles.data?.styles.length ? (
@@ -237,7 +237,7 @@ export function AnimationStylePicker({ selectedStyleId, onSelect }: Props) {
                   const previewing = previewId === style.id;
                   return (
                     <article key={style.id} className={cx('min-w-0 rounded-xl border p-2 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:shadow-md', selected ? 'border-accent bg-accentsoft/40 shadow-sm' : 'border-line bg-bg/60')}>
-                      <div className="relative mx-auto aspect-[9/16] w-[108px] overflow-hidden rounded-lg bg-[#eae8e2]">
+                      <div className="relative mx-auto aspect-[9/16] w-[108px] overflow-hidden rounded-lg bg-subtle">
                         {canPreview ? (
                           <>
                             {!previewing && style.hasThumbnail && !unavailableThumbnails.includes(style.id) && <img src={`/api/animation-styles/${style.id}/thumbnail`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={() => setUnavailableThumbnails((current) => current.includes(style.id) ? current : [...current, style.id])} />}
@@ -248,7 +248,7 @@ export function AnimationStylePicker({ selectedStyleId, onSelect }: Props) {
                             </button>
                           </>
                         ) : (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[linear-gradient(145deg,#f0eee9,#e6e3dc)] px-2 text-center text-muted">
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-hover to-subtle px-2 text-center text-muted">
                             <Icon.film size={22} />
                             <span className="text-[9.5px] leading-3">Preview unavailable</span>
                           </div>

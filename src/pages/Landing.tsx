@@ -25,10 +25,16 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen bg-bg">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-accent focus:bg-surface focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-ink focus:shadow-md"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-b border-line/80 bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center px-5">
           <Link to="/" className="flex items-center"><Logo size={28} /></Link>
-          <nav className="ml-10 hidden items-center gap-6 text-[13.5px] text-muted md:flex">
+          <nav aria-label="Landing navigation" className="ml-10 hidden items-center gap-6 text-[13.5px] text-muted md:flex">
             <a href="#how" className="hover:text-ink transition-colors">How it works</a>
             <a href="#security" className="hover:text-ink transition-colors">Security</a>
             <a href="#limits" className="hover:text-ink transition-colors">Honest limits</a>
@@ -43,17 +49,27 @@ export default function Landing() {
               </>
             )}
           </div>
-          <button className="ml-2 md:hidden" onClick={() => setNavOpen((v) => !v)} aria-label="Menu"><Icon.menu size={19} /></button>
+          <button
+            type="button"
+            className="ml-2 rounded-md p-1 text-muted hover:bg-hover hover:text-ink md:hidden"
+            onClick={() => setNavOpen((v) => !v)}
+            aria-label={navOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={navOpen}
+            aria-controls="landing-mobile-nav"
+          >
+            <Icon.menu size={19} />
+          </button>
         </div>
         {navOpen && (
-          <div className="border-t border-line px-5 py-3 md:hidden">
-            <a href="#how" className="block py-1.5 text-[13.5px] text-muted">How it works</a>
-            <a href="#security" className="block py-1.5 text-[13.5px] text-muted">Security</a>
-            <a href="#limits" className="block py-1.5 text-[13.5px] text-muted">Honest limits</a>
-          </div>
+          <nav id="landing-mobile-nav" aria-label="Mobile navigation" className="border-t border-line px-5 py-3 md:hidden">
+            <a href="#how" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">How it works</a>
+            <a href="#security" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">Security</a>
+            <a href="#limits" onClick={() => setNavOpen(false)} className="block py-1.5 text-[13.5px] text-muted hover:text-ink">Honest limits</a>
+          </nav>
         )}
       </header>
 
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
       {/* hero */}
       <section className="mx-auto max-w-6xl px-5 pt-16 pb-12 sm:pt-24">
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
@@ -101,9 +117,9 @@ export default function Landing() {
                   <div className="mt-auto space-y-1.5">
                     <div className="h-px w-10 bg-accent" />
                     <div className="text-[10px] text-muted">Hook · 9:16 · 2.5s</div>
-                    <div className="flex gap-1">
+                    <div className="flex gap-1" aria-hidden="true">
                       {Array.from({ length: 7 }).map((_, i) => (
-                        <span key={i} className={`h-1 w-1 rounded-full ${i === 0 ? 'bg-accent' : 'bg-[#d8d4cc]'}`} />
+                        <span key={i} className={`h-1 w-1 rounded-full ${i === 0 ? 'bg-accent' : 'bg-line-strong'}`} />
                       ))}
                     </div>
                   </div>
@@ -130,7 +146,8 @@ export default function Landing() {
       </section>
 
       {/* features */}
-      <section className="mx-auto max-w-6xl px-5 pb-14">
+      <section aria-labelledby="landing-features-heading" className="mx-auto max-w-6xl px-5 pb-14">
+        <h2 id="landing-features-heading" className="sr-only">Core studio capabilities</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map((f) => {
             const Ico = Icon[f.icon];
@@ -211,6 +228,7 @@ export default function Landing() {
           </div>
         </div>
       </section>
+      </main>
 
       <footer className="border-t border-line py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 text-[12px] text-muted sm:flex-row">

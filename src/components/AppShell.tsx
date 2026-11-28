@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from './Icons';
 import { Logo } from './logo';
-import { Avatar, Dropdown, IconButton, cx } from './ui';
+import { Avatar, Dropdown, IconButton, cx, useDialogA11y } from './ui';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 
@@ -135,6 +135,8 @@ export default function AppShell() {
 
   const isChat = location.pathname === '/app' || location.pathname === '/app/chat';
   const activeProjectId = params.get('project') ?? routeProjectId ?? '';
+  const drawerRef = useRef<HTMLElement>(null);
+  useDialogA11y(mobileOpen, () => setMobileOpen(false), drawerRef);
   const activeProject = recent.data?.projects.find(p => p.id === activeProjectId);
   const projectList = recent.data?.projects ?? [];
   const withActiveProject = (to: string) =>
@@ -185,8 +187,8 @@ export default function AppShell() {
             'group relative flex h-9 items-center rounded-lg transition-colors duration-150',
             isCollapsed ? 'w-10 justify-center px-0 mx-auto' : 'w-full gap-2.5 px-2.5',
             isActive
-              ? 'bg-[#ECEAE5] font-medium text-ink'
-              : 'text-[#5f5d58] hover:bg-hover hover:text-ink',
+              ? 'bg-subtle font-medium text-ink'
+              : 'text-muted hover:bg-hover hover:text-ink',
           )}
         >
           <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -256,6 +258,7 @@ export default function AppShell() {
               </IconButton>
               <IconButton
                 label={mobile ? 'Close navigation' : 'Close sidebar (Ctrl+B)'}
+                aria-expanded={mobile ? undefined : true}
                 onClick={() => mobile ? setMobileOpen(false) : setCollapsed(true)}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
@@ -349,7 +352,7 @@ export default function AppShell() {
                         title={project.name}
                         className={cx(
                           'flex min-h-[32px] w-full items-center gap-2 rounded-lg px-2 text-left text-[12.5px] transition-colors',
-                          selected ? 'bg-[#ECEAE5] text-ink' : 'text-[#68665f] hover:bg-hover hover:text-ink',
+                          selected ? 'bg-subtle text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                         )}
                       >
                         <Icon.chevronRight
@@ -418,11 +421,11 @@ export default function AppShell() {
                       title={project.name}
                       className={cx(
                         'flex min-h-[32px] items-center gap-2.5 rounded-lg px-2.5 text-[12px] transition-colors',
-                        selected ? 'bg-[#ECEAE5] font-medium text-ink' : 'text-[#68665f] hover:bg-hover hover:text-ink',
+                        selected ? 'bg-subtle font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                       )}
                     >
                       <span
-                        className={cx('h-1.5 w-1.5 shrink-0 rounded-full', selected ? 'bg-accent' : 'bg-[#c8c5be]')}
+                        className={cx('h-1.5 w-1.5 shrink-0 rounded-full', selected ? 'bg-accent' : 'bg-line-strong')}
                         aria-hidden="true"
                       />
                       <span className="truncate">{project.name}</span>
@@ -564,6 +567,12 @@ export default function AppShell() {
   /* ─── Render ─────────────────────────────────────────────────────────────── */
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden bg-bg">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-accent focus:bg-surface focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-ink focus:shadow-md"
+      >
+        Skip to main content
+      </a>
 
       {/* ── Desktop: ONE canonical sidebar with animated width ──────────────── */}
       <aside
@@ -582,11 +591,20 @@ export default function AppShell() {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
+            type="button"
+            tabIndex={-1}
             className="sidebar-backdrop absolute inset-0 bg-ink/20"
             aria-label="Close navigation"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="sidebar-drawer absolute inset-y-0 left-0 w-[min(80vw,288px)] border-r border-line/60 shadow-2xl">
+          <aside
+            ref={drawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="sidebar-drawer absolute inset-y-0 left-0 w-[min(80vw,288px)] border-r border-line/60 shadow-2xl focus:outline-none"
+          >
             <Sidebar mobile />
           </aside>
         </div>
@@ -638,6 +656,7 @@ export default function AppShell() {
               <Link
                 to="/app/studios/queue"
                 className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
+                aria-label="Render queue"
                 title="Render queue"
               >
                 <Icon.list size={14} />
@@ -651,7 +670,7 @@ export default function AppShell() {
           <header className="z-30 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/60 bg-bg px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               {mobileMenuButton}
-              <h1 className="truncate text-[14px] font-semibold text-ink">{pageTitle}</h1>
+              <span className="truncate text-[14px] font-semibold text-ink">{pageTitle}</span>
             </div>
             <Link
               to="/app/chat"
@@ -665,8 +684,10 @@ export default function AppShell() {
 
         {/* Main Content Pane */}
         <main
+          id="main-content"
+          tabIndex={-1}
           className={cx(
-            'min-h-0 min-w-0 flex-1',
+            'min-h-0 min-w-0 flex-1 focus:outline-none',
             isChat ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden',
           )}
         >

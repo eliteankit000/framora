@@ -137,7 +137,7 @@ export default function VideoStudio() {
         description="Cloud rendering is not configured. Local rendering is disabled, so production requests are paused until a cloud worker is implemented."
         actions={
           <div className="w-[200px]">
-            <Select value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
+            <Select aria-label="Select project" value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
               {projects.data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </div>
@@ -148,7 +148,7 @@ export default function VideoStudio() {
         {/* config */}
         <div className="space-y-3">
           <Card className="p-4">
-            <h3 className="text-[13.5px] font-semibold">Production setup</h3>
+            <h2 className="text-[13.5px] font-semibold">Production setup</h2>
             <div className="mt-3 space-y-3">
               <Field label="Script version" hint={detail.data?.scripts?.length ? undefined : 'No saved script — generate one first.'}>
                 <Select value={cfg.scriptId} onChange={(e) => setCfg({ ...cfg, scriptId: e.target.value })}>

@@ -224,7 +224,7 @@ test('Live browser routing, guards, redirects, project context, and responsive l
     await page.getByLabel('Password').fill(creatorPass);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.waitForURL((u) => u.pathname === '/app/studios/script' && u.searchParams.get('project') === proj2Id);
-    await page.getByRole('heading', { name: 'Script Studio', level: 1 }).nth(1).waitFor();
+    await page.getByRole('heading', { name: 'Script Studio', level: 1 }).waitFor();
 
     /* -------------------- 4. All Canonical Authenticated Routes -------------------- */
     console.log('[ui01] step 4: canonical authenticated routes (via SPA navigation + direct entry)');
@@ -259,7 +259,7 @@ test('Live browser routing, guards, redirects, project context, and responsive l
 
     for (const [route, shellTitle, pageHeading] of canonicalRoutes) {
       await navigateSpa(route);
-      await page.locator('header h1').filter({ hasText: shellTitle }).waitFor();
+      await page.locator('header').filter({ hasText: shellTitle }).waitFor();
       await page.getByRole('heading', { name: pageHeading }).first().waitFor();
       assert.equal(new URL(page.url()).pathname, route, `Canonical route stayed at ${route}`);
       await expectNoClaudeShell(route);

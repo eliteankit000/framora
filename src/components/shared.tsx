@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './Icons';
-import { Badge, Button, Card, cx, Progress, Skeleton, useToast } from './ui';
+import { Badge, Button, Card, cx, Progress, Skeleton, useDialogA11y, useToast } from './ui';
 import { JOB_STATE_LABEL } from '../lib/api';
 import { api } from '../lib/api';
 
@@ -14,7 +14,7 @@ export function JobStateBadge({ status }: { status: string }) {
   const dot = !['completed', 'failed', 'cancelled'].includes(status);
   return (
     <Badge tone={tone as any}>
-      {dot && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
+      {dot && <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" />}
       {JOB_STATE_LABEL[status] ?? status}
     </Badge>
   );
@@ -24,14 +24,14 @@ export function ScoreRing({ score, size = 64 }: { score: number; size?: number }
   const r = (size - 8) / 2;
   const c = 2 * Math.PI * r;
   const pct = Math.max(0, Math.min(100, score));
-  const color = score >= 85 ? '#39845A' : score >= 70 ? '#6244C5' : '#C45454';
+  const color = score >= 85 ? '#39845A' : score >= 70 ? '#6244C5' : '#B53D3D';
   return (
-    <div className="relative" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#EFEDE8" strokeWidth="5" fill="none" />
+    <div className="relative" role="img" aria-label={`Score ${Math.round(score)} out of 100`} style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} stroke="currentColor" className="text-subtle" strokeWidth="5" fill="none" />
         <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth="5" fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c - (pct / 100) * c} style={{ transition: 'stroke-dashoffset .6s ease' }} />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[15px] font-semibold" style={{ color }}>{Math.round(score)}</span>
+      <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-[15px] font-semibold" style={{ color }}>{Math.round(score)}</span>
     </div>
   );
 }
@@ -59,7 +59,7 @@ export function MediaPlayer({ src, poster, className, label }: { src: string; po
   }
 
   return (
-    <div className={cx('group relative overflow-hidden rounded-lg border border-line bg-[#1d1d1c]', className)}>
+    <div className={cx('group relative overflow-hidden rounded-lg border border-line bg-media', className)}>
       <video
         ref={ref}
         src={src}
@@ -78,11 +78,12 @@ export function MediaPlayer({ src, poster, className, label }: { src: string; po
         }}
         onClick={() => { const v = ref.current; if (!v) return; void (v.paused ? v.play() : v.pause()); }}
       />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-2.5 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-2.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <div className="flex items-center gap-2">
           <button
+            type="button"
             className="pointer-events-auto text-white/90 hover:text-white"
-            aria-label={playing ? 'Pause' : 'Play'}
+            aria-label={playing ? 'Pause preview' : 'Play preview'}
             onClick={() => { const v = ref.current; if (!v) return; void (v.paused ? v.play() : v.pause()); }}
           >
             {playing ? <Icon.pause size={15} /> : <Icon.play size={15} />}
@@ -98,6 +99,7 @@ export function MediaPlayer({ src, poster, className, label }: { src: string; po
       {label && <span className="absolute left-2 top-2 rounded-xs bg-black/45 px-1.5 py-0.5 text-[10.5px] font-medium text-white/90">{label}</span>}
       {!playing && (
         <button
+          type="button"
           onClick={() => { const v = ref.current; if (v) { void v.play(); } }}
           aria-label="Play preview"
           className="absolute inset-0 flex items-center justify-center"
@@ -141,11 +143,19 @@ export function FileDrop({
       }}
       onClick={() => !disabled && inputRef.current?.click()}
       role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click(); }}
+      aria-label={busy ? 'Uploading file' : label}
+      aria-disabled={disabled || busy || undefined}
+      tabIndex={disabled ? -1 : 0}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          inputRef.current?.click();
+        }
+      }}
       className={cx(
         'flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed p-6 text-center transition-colors',
-        over ? 'border-accent bg-accentsoft/60' : 'border-line bg-bg hover:border-[#d8d4cc] hover:bg-hover/40',
+        over ? 'border-accent bg-accentsoft/60' : 'border-line bg-bg hover:border-line-strong hover:bg-hover/40',
         disabled && 'cursor-not-allowed opacity-60',
       )}
     >
@@ -153,11 +163,13 @@ export function FileDrop({
         ref={inputRef}
         type="file"
         accept={accept}
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         disabled={disabled}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.currentTarget.value = ''; }}
       />
-      <span className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted">
+      <span aria-hidden="true" className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted">
         {busy ? <Spinner /> : <Icon.upload size={15} />}
       </span>
       <span className="text-[13px] font-medium">{busy ? 'Uploading…' : label}</span>
@@ -168,7 +180,7 @@ export function FileDrop({
 
 export function Spinner() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" className="animate-spin" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" className="animate-spin motion-reduce:animate-none" aria-hidden="true">
       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill="none" opacity="0.2" />
       <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" />
     </svg>
@@ -177,7 +189,7 @@ export function Spinner() {
 
 export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" aria-hidden="true">
       {Array.from({ length: rows }).map((_, i) => (
         <Card key={i} className="flex items-center gap-3 p-4">
           <Skeleton className="h-9 w-9 rounded-md" />
@@ -193,23 +205,35 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 export function ConfirmDialog({ open, onClose, onConfirm, title, description, confirmLabel = 'Confirm', danger }: { open: boolean; onClose: () => void; onConfirm: () => void; title: string; description: string; confirmLabel?: string; danger?: boolean }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descId = useId();
+  useDialogA11y(open, onClose, dialogRef);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-[#262624]/25" onClick={onClose} />
-      <div className="relative w-full max-w-md animate-fadeIn rounded-xl border border-line bg-surface p-5 shadow-lg">
+    <div className="fixed inset-0 z-modal flex items-center justify-center p-4">
+      <div aria-hidden="true" className="fixed inset-0 bg-ink/25" onClick={onClose} />
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        className="relative w-full max-w-md animate-fadeIn rounded-xl border border-line bg-surface p-5 shadow-lg focus:outline-none"
+      >
         <div className="flex items-start gap-3">
-          <span className={cx('flex h-9 w-9 items-center justify-center rounded-full', danger ? 'bg-dangersoft text-danger' : 'bg-warnsoft text-warn')}>
+          <span aria-hidden="true" className={cx('flex h-9 w-9 items-center justify-center rounded-full', danger ? 'bg-dangersoft text-danger-ink' : 'bg-warnsoft text-warn-ink')}>
             <Icon.alert size={17} />
           </span>
           <div>
-            <h3 className="text-[15px] font-semibold">{title}</h3>
-            <p className="mt-1 text-[13px] leading-6 text-muted">{description}</p>
+            <h3 id={titleId} className="text-[15px] font-semibold">{title}</h3>
+            <p id={descId} className="mt-1 text-[13px] leading-6 text-muted">{description}</p>
           </div>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</Button>
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant={danger ? 'danger' : 'primary'} onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</Button>
         </div>
       </div>
     </div>
@@ -224,7 +248,7 @@ export function JobProgress({ status, progress }: { status: string; progress: nu
         <span>{JOB_STATE_LABEL[status] ?? status}</span>
         <span className="font-mono">{progress}%</span>
       </div>
-      <Progress value={progress} tone={status === 'failed' ? 'danger' : status === 'completed' ? 'success' : 'accent'} indeterminate={active && progress === 0} />
+      <Progress label={JOB_STATE_LABEL[status] ?? status} value={progress} tone={status === 'failed' ? 'danger' : status === 'completed' ? 'success' : 'accent'} indeterminate={active && progress === 0} />
     </div>
   );
 }
@@ -234,10 +258,11 @@ export function QACheckList({ checks }: { checks: { key: string; label: string; 
     <ul className="space-y-1.5">
       {checks.map((c) => (
         <li key={c.key} className="flex items-start gap-2 text-[12.5px]">
-          <span className={cx('mt-0.5', c.pass ? 'text-success' : 'text-danger')}>
+          <span aria-hidden="true" className={cx('mt-0.5', c.pass ? 'text-success-ink' : 'text-danger-ink')}>
             {c.pass ? <Icon.check size={13} /> : <Icon.x size={13} />}
           </span>
           <span className="flex-1">
+            <span className="sr-only">{c.pass ? 'Pass: ' : 'Fail: '}</span>
             <span className="text-ink">{c.label}</span>
             <span className="ml-1.5 text-muted">{c.detail}</span>
           </span>
