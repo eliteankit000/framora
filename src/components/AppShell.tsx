@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from './Icons';
 import { Logo } from './logo';
-import { Avatar, Dropdown, IconButton, cx } from './ui';
+import { Avatar, Dropdown, IconButton, cx, useDialogA11y } from './ui';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 
@@ -10,20 +10,25 @@ type RecentProject = { id: string; name: string; updated_at: string };
 
 /** Primary navigation destinations */
 const PRIMARY_NAV = [
-  { to: '/app/code',      label: 'Claude Code Shell', icon: 'sparkles', end: false },
-  { to: '/app/chat',      label: 'New Chat',  icon: 'sparkles', end: true  },
-  { to: '/app/projects',  label: 'Projects',  icon: 'folder',   end: false },
-  { to: '/app/templates', label: 'Templates', icon: 'image',    end: false },
+  { to: '/app/chat',                  label: 'New Chat',  icon: 'sparkles', end: true },
+  { to: '/app/studios/projects',      label: 'Projects',  icon: 'folder',   end: false },
+  { to: '/app/studios/templates',     label: 'Templates', icon: 'image',    end: false },
 ] as const;
 
 /** Studios navigation destinations */
 const STUDIOS_NAV = [
-  { to: '/app/script',     label: 'Script Studio',    icon: 'pen'    },
-  { to: '/app/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
-  { to: '/app/references', label: 'Reference Studio', icon: 'layers' },
-  { to: '/app/video',      label: 'Video Studio',     icon: 'video'  },
-  { to: '/app/library',    label: 'Library',          icon: 'film'   },
+  { to: '/app/studios/script',     label: 'Script Studio',    icon: 'pen'    },
+  { to: '/app/studios/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
+  { to: '/app/studios/references', label: 'Reference Studio', icon: 'layers' },
+  { to: '/app/studios/video',      label: 'Video Studio',     icon: 'video'  },
+  { to: '/app/studios/library',    label: 'Library',          icon: 'film'   },
 ] as const;
+
+const PROJECT_SCOPED_STUDIOS = new Set([
+  '/app/studios/script',
+  '/app/studios/references',
+  '/app/studios/video',
+]);
 
 type NavDestination = { to: string; label: string; icon: string; end?: boolean };
 
@@ -79,9 +84,24 @@ export default function AppShell() {
     localStorage.setItem('framora.nav', collapsed ? 'collapsed' : 'open');
   }, [collapsed]);
 
+  const lastRecentSyncRef = useRef(0);
+
   /* Close mobile drawer and refresh project state on navigation */
   useEffect(() => {
     setMobileOpen(false);
+    const nowMs = Date.now();
+    // Skip redundant initial-mount / StrictMode duplicate reloads within 300ms.
+    if (lastRecentSyncRef.current === 0 || nowMs - lastRecentSyncRef.current < 300) {
+      lastRecentSyncRef.current = nowMs;
+      return;
+    }
+    const targetProject = params.get('project') ?? routeProjectId ?? '';
+    const missingProject = Boolean(targetProject && recent.data?.projects && !recent.data.projects.some(p => p.id === targetProject));
+    const onProjectsList = location.pathname === '/app/studios/projects';
+    if (!missingProject && !onProjectsList && nowMs - lastRecentSyncRef.current < 5000) {
+      return;
+    }
+    lastRecentSyncRef.current = nowMs;
     void recent.reload(true);
   }, [location.pathname, location.search]);
 
@@ -115,8 +135,14 @@ export default function AppShell() {
 
   const isChat = location.pathname === '/app' || location.pathname === '/app/chat';
   const activeProjectId = params.get('project') ?? routeProjectId ?? '';
+  const drawerRef = useRef<HTMLElement>(null);
+  useDialogA11y(mobileOpen, () => setMobileOpen(false), drawerRef);
   const activeProject = recent.data?.projects.find(p => p.id === activeProjectId);
   const projectList = recent.data?.projects ?? [];
+  const withActiveProject = (to: string) =>
+    activeProjectId && PROJECT_SCOPED_STUDIOS.has(to)
+      ? `${to}?project=${encodeURIComponent(activeProjectId)}`
+      : to;
 
   /* Auto-expand sidebar group for active project */
   useEffect(() => {
@@ -130,9 +156,9 @@ export default function AppShell() {
 
   const accountItems = [
     ...(user?.role === 'admin'
-      ? [{ label: 'Admin console', icon: <Icon.shield size={14} />, onClick: () => navigate('/app/admin') }]
+      ? [{ label: 'Admin console', icon: <Icon.shield size={14} />, onClick: () => navigate('/app/studios/admin') }]
       : []),
-    { label: 'Account settings', icon: <Icon.settings size={14} />, onClick: () => navigate('/app/settings') },
+    { label: 'Account settings', icon: <Icon.settings size={14} />, onClick: () => navigate('/app/studios/settings') },
     { label: 'Sign out', icon: <Icon.logout size={14} />, onClick: async () => { await signOut(); navigate('/'); } },
   ];
 
@@ -155,13 +181,14 @@ export default function AppShell() {
           to={item.to}
           end={item.end ?? false}
           onClick={onClick}
+          aria-current={isActive ? 'page' : undefined}
           aria-label={isCollapsed ? item.label : undefined}
           className={cx(
             'group relative flex h-9 items-center rounded-lg transition-colors duration-150',
             isCollapsed ? 'w-10 justify-center px-0 mx-auto' : 'w-full gap-2.5 px-2.5',
             isActive
-              ? 'bg-[#ECEAE5] font-medium text-ink'
-              : 'text-[#5f5d58] hover:bg-hover hover:text-ink',
+              ? 'bg-subtle font-medium text-ink'
+              : 'text-muted hover:bg-hover hover:text-ink',
           )}
         >
           <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -224,13 +251,14 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-0.5">
               <IconButton
                 label="Search projects & chats"
-                onClick={() => navigate('/app/projects')}
+                onClick={() => { onNav?.(); navigate('/app/studios/projects'); }}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
                 <Icon.search size={15} />
               </IconButton>
               <IconButton
                 label={mobile ? 'Close navigation' : 'Close sidebar (Ctrl+B)'}
+                aria-expanded={mobile ? undefined : true}
                 onClick={() => mobile ? setMobileOpen(false) : setCollapsed(true)}
                 className="h-8 w-8 text-muted hover:text-ink"
               >
@@ -262,6 +290,7 @@ export default function AppShell() {
           {PRIMARY_NAV.map(item => {
             const isActive =
               location.pathname === item.to ||
+              (item.to !== '/app/chat' && location.pathname.startsWith(`${item.to}/`)) ||
               (item.to === '/app/chat' && location.pathname === '/app');
             return (
               <NavItem
@@ -286,7 +315,7 @@ export default function AppShell() {
             <div className="mb-1 flex h-7 items-center justify-between px-2">
               <h2 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Projects</h2>
               <Link
-                to="/app/projects"
+                to="/app/studios/projects"
                 onClick={onNav}
                 className="rounded px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
                 aria-label="View all projects"
@@ -311,6 +340,8 @@ export default function AppShell() {
                 {projectList.slice(0, 10).map(project => {
                   const expanded = expandedProjects.includes(project.id);
                   const selected = activeProjectId === project.id;
+                  const chatSelected = selected && isChat;
+                  const workspaceSelected = location.pathname === `/app/studios/projects/${project.id}`;
                   return (
                     <div key={project.id}>
                       <button
@@ -321,7 +352,7 @@ export default function AppShell() {
                         title={project.name}
                         className={cx(
                           'flex min-h-[32px] w-full items-center gap-2 rounded-lg px-2 text-left text-[12.5px] transition-colors',
-                          selected ? 'bg-[#ECEAE5] text-ink' : 'text-[#68665f] hover:bg-hover hover:text-ink',
+                          selected ? 'bg-subtle text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                         )}
                       >
                         <Icon.chevronRight
@@ -340,19 +371,23 @@ export default function AppShell() {
                           <Link
                             to={`/app/chat?project=${encodeURIComponent(project.id)}`}
                             onClick={onNav}
-                            aria-current={selected ? 'page' : undefined}
+                            aria-current={chatSelected ? 'page' : undefined}
                             className={cx(
                               'flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] transition-colors',
-                              selected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
+                              chatSelected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
                             )}
                           >
                             <Icon.sparkles size={11} className="shrink-0" />
                             <span className="truncate">Conversation</span>
                           </Link>
                           <Link
-                            to={`/app/projects/${project.id}`}
+                            to={`/app/studios/projects/${project.id}`}
                             onClick={onNav}
-                            className="flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
+                            aria-current={workspaceSelected ? 'page' : undefined}
+                            className={cx(
+                              'flex min-h-[30px] items-center gap-2 rounded-md px-2 text-[11.5px] transition-colors',
+                              workspaceSelected ? 'font-medium text-accent' : 'text-muted hover:bg-hover hover:text-ink',
+                            )}
                           >
                             <Icon.layers size={11} className="shrink-0" />
                             <span className="truncate">Workspace</span>
@@ -386,11 +421,11 @@ export default function AppShell() {
                       title={project.name}
                       className={cx(
                         'flex min-h-[32px] items-center gap-2.5 rounded-lg px-2.5 text-[12px] transition-colors',
-                        selected ? 'bg-[#ECEAE5] font-medium text-ink' : 'text-[#68665f] hover:bg-hover hover:text-ink',
+                        selected ? 'bg-subtle font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                       )}
                     >
                       <span
-                        className={cx('h-1.5 w-1.5 shrink-0 rounded-full', selected ? 'bg-accent' : 'bg-[#c8c5be]')}
+                        className={cx('h-1.5 w-1.5 shrink-0 rounded-full', selected ? 'bg-accent' : 'bg-line-strong')}
                         aria-hidden="true"
                       />
                       <span className="truncate">{project.name}</span>
@@ -405,11 +440,11 @@ export default function AppShell() {
           {isCol && (
             <nav aria-label="Studios" className="flex flex-col gap-0.5 px-2">
               {STUDIOS_NAV.map(item => {
-                const isActive = location.pathname === item.to;
+                const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                 return (
                   <NavItem
                     key={item.to}
-                    item={item}
+                    item={{ ...item, to: withActiveProject(item.to) }}
                     isActive={isActive}
                     isCollapsed={isCol}
                     onClick={onNav}
@@ -427,11 +462,11 @@ export default function AppShell() {
               </div>
               <nav aria-label="Studios" className="space-y-0.5">
                 {STUDIOS_NAV.map(item => {
-                  const isActive = location.pathname === item.to;
+                  const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                   return (
                     <NavItem
                       key={item.to}
-                      item={item}
+                      item={{ ...item, to: withActiveProject(item.to) }}
                       isActive={isActive}
                       isCollapsed={isCol}
                       onClick={onNav}
@@ -506,6 +541,7 @@ export default function AppShell() {
   const pageTitle =
     location.pathname.includes('/admin') ? 'Admin Console'
     : location.pathname.includes('/settings') ? 'Settings'
+    : location.pathname.includes('/dashboard') ? 'Dashboard'
     : location.pathname.includes('/projects') ? 'Projects'
     : location.pathname.includes('/templates') ? 'Templates'
     : location.pathname.includes('/script') ? 'Script Studio'
@@ -516,9 +552,27 @@ export default function AppShell() {
     : location.pathname.includes('/queue') ? 'Render Queue'
     : 'FRAMORA';
 
+  const mobileMenuButton = (
+    <button
+      type="button"
+      aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
+      aria-expanded={mobileOpen}
+      onClick={() => setMobileOpen(v => !v)}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink lg:hidden"
+    >
+      <Icon.menu size={16} />
+    </button>
+  );
+
   /* ─── Render ─────────────────────────────────────────────────────────────── */
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden bg-bg">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-accent focus:bg-surface focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-ink focus:shadow-md"
+      >
+        Skip to main content
+      </a>
 
       {/* ── Desktop: ONE canonical sidebar with animated width ──────────────── */}
       <aside
@@ -533,28 +587,24 @@ export default function AppShell() {
         </div>
       </aside>
 
-      {/* ── Mobile: Hamburger header button on small viewports ──────────────── */}
-      <div className="flex shrink-0 items-center border-r border-line/60 bg-sidebar px-1 lg:hidden">
-        <button
-          type="button"
-          aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
-          aria-expanded={mobileOpen}
-          onClick={() => setMobileOpen(v => !v)}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
-        >
-          <Icon.menu size={18} />
-        </button>
-      </div>
-
       {/* ── Mobile: Drawer overlay ───────────────────────────────────────────── */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
+            type="button"
+            tabIndex={-1}
             className="sidebar-backdrop absolute inset-0 bg-ink/20"
             aria-label="Close navigation"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="sidebar-drawer absolute inset-y-0 left-0 w-[min(80vw,288px)] border-r border-line/60 shadow-2xl">
+          <aside
+            ref={drawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="sidebar-drawer absolute inset-y-0 left-0 w-[min(80vw,288px)] border-r border-line/60 shadow-2xl focus:outline-none"
+          >
             <Sidebar mobile />
           </aside>
         </div>
@@ -567,6 +617,7 @@ export default function AppShell() {
         {isChat && (
           <header className="z-30 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/60 bg-bg px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
+              {mobileMenuButton}
               <span
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accentsoft text-accent"
                 aria-hidden="true"
@@ -586,7 +637,7 @@ export default function AppShell() {
             <div className="flex shrink-0 items-center gap-1.5">
               {activeProjectId && (
                 <Link
-                  to={`/app/projects/${activeProjectId}`}
+                  to={`/app/studios/projects/${activeProjectId}`}
                   className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                   title="Project workspace"
                 >
@@ -595,7 +646,7 @@ export default function AppShell() {
                 </Link>
               )}
               <Link
-                to="/app/video"
+                to={withActiveProject('/app/studios/video')}
                 className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
                 title="Video Studio"
               >
@@ -603,8 +654,9 @@ export default function AppShell() {
                 <span className="hidden sm:inline">Video Studio</span>
               </Link>
               <Link
-                to="/app/queue"
+                to="/app/studios/queue"
                 className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
+                aria-label="Render queue"
                 title="Render queue"
               >
                 <Icon.list size={14} />
@@ -616,7 +668,10 @@ export default function AppShell() {
         {/* Non-chat Header */}
         {!isChat && (
           <header className="z-30 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/60 bg-bg px-4 sm:px-6">
-            <h1 className="truncate text-[14px] font-semibold text-ink">{pageTitle}</h1>
+            <div className="flex min-w-0 items-center gap-3">
+              {mobileMenuButton}
+              <span className="truncate text-[14px] font-semibold text-ink">{pageTitle}</span>
+            </div>
             <Link
               to="/app/chat"
               className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
@@ -629,8 +684,10 @@ export default function AppShell() {
 
         {/* Main Content Pane */}
         <main
+          id="main-content"
+          tabIndex={-1}
           className={cx(
-            'min-h-0 min-w-0 flex-1',
+            'min-h-0 min-w-0 flex-1 focus:outline-none',
             isChat ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden',
           )}
         >

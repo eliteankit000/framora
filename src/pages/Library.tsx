@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, Skeleton, cx } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Skeleton, cx } from '../components/ui';
 import { MediaPlayer, QACheckList } from '../components/shared';
 import { useApi } from '../lib/hooks';
 
@@ -36,14 +36,15 @@ export default function Library() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-[240px]">
+          <label htmlFor="library-search" className="sr-only">Search animation styles</label>
           <Icon.search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search styles…" className="pl-8" />
+          <Input id="library-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search styles…" className="pl-8" />
         </div>
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-[180px]">
+        <Select aria-label="Filter styles by category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-[180px]">
           <option value="all">All categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </Select>
-        <Select value={ratio} onChange={(e) => setRatio(e.target.value)} className="w-[150px]">
+        <Select aria-label="Filter styles by aspect ratio" value={ratio} onChange={(e) => setRatio(e.target.value)} className="w-[150px]">
           <option value="all">Any ratio</option>
           <option value="9:16">9:16</option>
           <option value="16:9">16:9</option>
@@ -52,7 +53,7 @@ export default function Library() {
         <span className="ml-auto text-[12px] text-muted">{filtered.length} published</span>
       </div>
 
-      {error && <Card className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger">{error}</Card>}
+      {error && <Card role="alert" className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger-ink">{error}</Card>}
 
       {loading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72" />)}</div>
@@ -67,7 +68,7 @@ export default function Library() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-1">
-                  <h3 className="truncate text-[13.5px] font-semibold">{s.name}</h3>
+                  <h2 className="truncate text-[13.5px] font-semibold">{s.name}</h2>
                   <Badge tone="success">verified</Badge>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -77,7 +78,7 @@ export default function Library() {
                 <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[18px] text-muted">{s.description}</p>
                 <div className="mt-2.5 flex gap-1.5">
                   <Button size="sm" className="flex-1" onClick={() => setOpen(s)} icon={<Icon.eye size={12} />}>Details</Button>
-                  <Link to="/app/video" className="flex-1"><Button size="sm" variant="primary" className="w-full">Use</Button></Link>
+                  <Link to={`/app/studios/video?style=${encodeURIComponent(s.id)}`} className="flex-1"><Button size="sm" variant="primary" className="w-full">Use</Button></Link>
                 </div>
               </div>
             </Card>
@@ -85,40 +86,36 @@ export default function Library() {
         </div>
       )}
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8">
-          <div className="fixed inset-0 bg-[#262624]/30" onClick={() => setOpen(null)} />
-          <div className="relative w-full max-w-3xl animate-fadeIn rounded-xl border border-line bg-surface shadow-lg">
-            <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <div>
-                <h2 className="text-[15px] font-semibold">{open.name}</h2>
-                <p className="text-[11.5px] text-muted">{open.category} · v{open.version} · published {new Date(open.published_at).toLocaleDateString()}</p>
+      <Modal
+        open={Boolean(open)}
+        onClose={() => setOpen(null)}
+        width="max-w-3xl"
+        title={open?.name ?? ''}
+        description={open ? `${open.category} · v${open.version} · published ${new Date(open.published_at).toLocaleDateString()}` : undefined}
+      >
+        {open && (
+          <div className="grid gap-4 sm:grid-cols-[240px_1fr]">
+            <MediaPlayer src={`/api/animation-styles/${open.id}/example`} className="aspect-[9/16] w-full" />
+            <div>
+              <p className="text-[12.5px] leading-6 text-muted">{open.description}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-[11.5px]">
+                <div className="rounded-md border border-line bg-bg px-2 py-1.5"><div className="text-muted">Ratios</div><div className="font-medium">{open.ratios.join(', ')}</div></div>
+                <div className="rounded-md border border-line bg-bg px-2 py-1.5"><div className="text-muted">Resolutions</div><div className="font-medium">{open.resolutions.join(', ') || '—'}</div></div>
               </div>
-              <button onClick={() => setOpen(null)} aria-label="Close" className="text-muted hover:text-ink"><Icon.x size={17} /></button>
-            </div>
-            <div className="grid gap-4 p-4 sm:grid-cols-[240px_1fr]">
-              <MediaPlayer src={`/api/animation-styles/${open.id}/example`} className="aspect-[9/16] w-full" />
-              <div>
-                <p className="text-[12.5px] leading-6 text-muted">{open.description}</p>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-[11.5px]">
-                  <div className="rounded-md border border-line bg-bg px-2 py-1.5"><div className="text-muted">Ratios</div><div className="font-medium">{open.ratios.join(', ')}</div></div>
-                  <div className="rounded-md border border-line bg-bg px-2 py-1.5"><div className="text-muted">Resolutions</div><div className="font-medium">{open.resolutions.join(', ') || '—'}</div></div>
+              <div className="mt-3 flex flex-wrap gap-1">{open.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>
+              {open.qa_report?.checks && (
+                <div className="mt-3 rounded-md border border-line bg-bg p-2.5">
+                  <div className="mb-1.5 text-[11.5px] font-medium">Verification QA</div>
+                  <QACheckList checks={open.qa_report.checks} />
                 </div>
-                <div className="mt-3 flex flex-wrap gap-1">{open.tags.map((t) => <Badge key={t}>{t}</Badge>)}</div>
-                {open.qa_report?.checks && (
-                  <div className="mt-3 rounded-md border border-line bg-bg p-2.5">
-                    <div className="mb-1.5 text-[11.5px] font-medium">Verification QA</div>
-                    <QACheckList checks={open.qa_report.checks} />
-                  </div>
-                )}
-                <p className="mt-3 text-[11px] leading-5 text-muted">
-                  The example MP4 is a preview only. It is never copied into your output, and never used as a renderer.
-                </p>
-              </div>
+              )}
+              <p className="mt-3 text-[11px] leading-5 text-muted">
+                The example MP4 is a preview only. It is never copied into your output, and never used as a renderer.
+              </p>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

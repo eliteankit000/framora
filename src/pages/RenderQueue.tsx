@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Badge, Button, Card, EmptyState, PageHeader, Segmented, Skeleton, Table, Td, Tr, cx, useToast } from '../components/ui';
+import { Badge, Button, Card, EmptyState, IconButton, PageHeader, Segmented, Skeleton, Table, Td, Tr, cx, useToast } from '../components/ui';
 import { DownloadLink, JobProgress, JobStateBadge, QACheckList } from '../components/shared';
 import { useApi, usePoll } from '../lib/hooks';
 import { api } from '../lib/api';
@@ -50,7 +50,7 @@ export default function RenderQueue() {
           </div>
 
           {list.loading ? <Skeleton className="h-64" /> : !jobs.length ? (
-            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<Link to="/app/video"><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<Link to="/app/studios/video"><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Project', 'Status', 'Progress', 'Created', '']}>
@@ -67,7 +67,7 @@ export default function RenderQueue() {
                       <div className="flex items-center gap-1">
                         {j.status === 'awaiting_review' && <Button size="sm" variant="primary" onClick={async (e) => { e.stopPropagation(); await act(j.id, 'approve'); }}>Approve</Button>}
                         {!['completed', 'failed', 'cancelled', 'awaiting_review'].includes(j.status) && (
-                          <Button size="sm" variant="ghost" onClick={async (e) => { e.stopPropagation(); await act(j.id, 'cancel'); }}><Icon.x size={13} /></Button>
+                          <Button size="sm" variant="ghost" aria-label={`Cancel render job for ${j.project_name}`} title="Cancel render job" onClick={async (e) => { e.stopPropagation(); await act(j.id, 'cancel'); }}><Icon.x size={13} /></Button>
                         )}
                         {['failed', 'cancelled'].includes(j.status) && (
                           <Button size="sm" onClick={async (e) => { e.stopPropagation(); await act(j.id, 'retry'); }} icon={<Icon.refresh size={12} />}>Retry</Button>
@@ -95,7 +95,7 @@ export default function RenderQueue() {
                   <p className="font-mono text-[10.5px] text-muted">{job.data.job.id}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <button onClick={() => setParams({})} aria-label="Close" className="text-muted hover:text-ink"><Icon.x size={15} /></button>
+                  <IconButton label="Close job details" onClick={() => setParams({})}><Icon.x size={15} /></IconButton>
                 </div>
               </div>
               <div className="space-y-3 p-3.5">
@@ -105,14 +105,14 @@ export default function RenderQueue() {
                 </div>
                 <JobProgress status={job.data.job.status} progress={job.data.job.progress} />
 
-                {job.data.job.error_user && <Card className="border-danger/30 bg-dangersoft p-2.5 text-[12px] text-danger">{job.data.job.error_user}</Card>}
+                {job.data.job.error_user && <Card role="alert" className="border-danger/30 bg-dangersoft p-2.5 text-[12px] text-danger-ink">{job.data.job.error_user}</Card>}
 
                 <div className="flex flex-wrap gap-1.5">
                   {job.data.job.status === 'awaiting_review' && <Button size="sm" variant="primary" onClick={() => act(job.data.job.id, 'approve')}>Approve &amp; render</Button>}
                   {['failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" onClick={() => act(job.data.job.id, 'retry')}>Retry</Button>}
                   {!['completed', 'failed', 'cancelled'].includes(job.data.job.status) && <Button size="sm" variant="danger" onClick={() => act(job.data.job.id, 'cancel')}>Cancel</Button>}
                   {job.data.output && <DownloadLink jobId={job.data.job.id} size={job.data.output.size} />}
-                  <Link to={`/app/video?project=${job.data.project.id}&job=${job.data.job.id}`}><Button size="sm" variant="ghost">Open in studio</Button></Link>
+                  <Link to={`/app/studios/video?project=${job.data.project.id}&job=${job.data.job.id}`}><Button size="sm" variant="ghost">Open in studio</Button></Link>
                 </div>
 
                 {job.data.job.status === 'awaiting_review' && (

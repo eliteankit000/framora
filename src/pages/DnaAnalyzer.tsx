@@ -76,6 +76,8 @@ export default function DnaAnalyzer() {
             {list.data.collections.map((c) => (
               <button
                 key={c.id}
+                type="button"
+                aria-pressed={activeId === c.id}
                 onClick={() => setActiveId(c.id)}
                 className={cx('w-full rounded-lg border p-3 text-left transition-colors', activeId === c.id ? 'border-ink bg-surface shadow-xs' : 'border-line bg-surface hover:bg-hover/40')}
               >
@@ -128,7 +130,7 @@ export default function DnaAnalyzer() {
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <h3 className="text-[13.5px] font-semibold">Transcripts</h3>
                   <div className="ml-auto flex items-center gap-2">
-                    <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-8 w-[210px] text-[12.5px]">
+                    <Select aria-label="Filter transcripts and findings by label" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-8 w-[210px] text-[12.5px]">
                       <option value="all">All labels</option>
                       {(detail.data.labels ?? []).map((l: any) => <option key={l.id} value={l.id}>{l.id.replace(/_/g, ' ')}</option>)}
                     </Select>

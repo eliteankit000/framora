@@ -1,6 +1,5 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
-import ClaudeCodeShell from './claude-shell/ClaudeCodeShell';
 import Landing from './pages/Landing';
 import { SignIn, SignUp } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
@@ -34,56 +33,88 @@ function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: b
       </div>
     );
   }
-  if (!user) return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to="/signin" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
   if (admin && user.role !== 'admin') {
     return (
       <Card className="mx-auto mt-10 max-w-md">
-        <EmptyState icon={<Icon.lock size={18} />} title="Admin access required" description="This area is restricted server-side. Your account does not hold the admin role." action={<Button onClick={() => history.back()}>Go back</Button>} />
+        <EmptyState icon={<Icon.lock size={18} />} title="Admin access required" description="This area is restricted server-side. Your account does not hold the admin role." action={<div className="flex items-center gap-2"><Button onClick={() => history.back()}>Go back</Button><Link to="/app/chat"><Button variant="primary">Back to workspace</Button></Link></div>} />
       </Card>
     );
   }
   return <>{children}</>;
 }
 
+function LegacyRedirect({ to }: { to: string }) {
+  const location = useLocation();
+  return <Navigate to={`${to}${location.search}${location.hash}`} replace />;
+}
+
+function LegacyProjectRedirect() {
+  const { projectId } = useParams();
+  const location = useLocation();
+  const target = projectId ? `/app/studios/projects/${encodeURIComponent(projectId)}` : '/app/studios/projects';
+  return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+}
+
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<ClaudeCodeShell />} />
-      <Route path="/code" element={<ClaudeCodeShell />} />
-      <Route path="/app" element={<ClaudeCodeShell />} />
-      <Route path="/app/chat" element={<ClaudeCodeShell />} />
-      <Route path="/app/code" element={<ClaudeCodeShell />} />
-      <Route path="/classic" element={<Landing />} />
+      <Route path="/" element={<Landing />} />
+      <Route path="/code" element={<Navigate to="/app/chat" replace />} />
+      <Route path="/classic" element={<Navigate to="/" replace />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignUp />} />
+
+      {/* One authenticated application shell: chat is the default creative entry point. */}
       <Route
-        path="/app/studios"
+        path="/app"
         element={
           <RequireAuth>
             <AppShell />
           </RequireAuth>
         }
       >
-        <Route index element={<Projects />} />
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="projects" element={<Projects />} />
-        <Route path="projects/:projectId" element={<ProjectWorkspace />} />
-        <Route path="script" element={<ScriptStudio />} />
-        <Route path="dna" element={<DnaAnalyzer />} />
-        <Route path="references" element={<ReferenceStudio />} />
-        <Route path="video" element={<VideoStudio />} />
-        <Route path="library" element={<Library />} />
-        <Route path="templates" element={<Templates />} />
-        <Route path="queue" element={<RenderQueue />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="admin" element={<RequireAuth admin><Admin /></RequireAuth>} />
+        <Route index element={<Navigate to="/app/chat" replace />} />
+        <Route path="chat" element={<ChatWorkspace />} />
+        <Route path="code" element={<Navigate to="/app/chat" replace />} />
+
+        {/* Backward-compatible paths redirect to the canonical studio routes. */}
+        {/* legacy aliases */}
+        <Route path="dashboard" element={<LegacyRedirect to="/app/studios/dashboard" />} />
+        <Route path="projects" element={<LegacyRedirect to="/app/studios/projects" />} />
+        <Route path="projects/:projectId" element={<LegacyProjectRedirect />} />
+        <Route path="script" element={<LegacyRedirect to="/app/studios/script" />} />
+        <Route path="dna" element={<LegacyRedirect to="/app/studios/dna" />} />
+        <Route path="references" element={<LegacyRedirect to="/app/studios/references" />} />
+        <Route path="video" element={<LegacyRedirect to="/app/studios/video" />} />
+        <Route path="library" element={<LegacyRedirect to="/app/studios/library" />} />
+        <Route path="templates" element={<LegacyRedirect to="/app/studios/templates" />} />
+        <Route path="queue" element={<LegacyRedirect to="/app/studios/queue" />} />
+        <Route path="settings" element={<LegacyRedirect to="/app/studios/settings" />} />
+        <Route path="admin" element={<LegacyRedirect to="/app/studios/admin" />} />
+
+        <Route path="studios" element={<Outlet />}>
+          <Route index element={<Navigate to="/app/studios/projects" replace />} />
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:projectId" element={<ProjectWorkspace />} />
+          <Route path="script" element={<ScriptStudio />} />
+          <Route path="dna" element={<DnaAnalyzer />} />
+          <Route path="references" element={<ReferenceStudio />} />
+          <Route path="video" element={<VideoStudio />} />
+          <Route path="library" element={<Library />} />
+          <Route path="templates" element={<Templates />} />
+          <Route path="queue" element={<RenderQueue />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="admin" element={<RequireAuth admin><Admin /></RequireAuth>} />
+        </Route>
       </Route>
       <Route
         path="*"
         element={
           <div className="flex min-h-screen items-center justify-center bg-bg px-6">
             <Card className="max-w-md">
-              <EmptyState icon={<Icon.search size={18} />} title="Page not found" description="That route does not exist." action={<a href="/app"><Button variant="primary">Back to workspace</Button></a>} />
+              <EmptyState icon={<Icon.search size={18} />} title="Page not found" description="That route does not exist." action={<Link to="/app/chat"><Button variant="primary">Back to workspace</Button></Link>} />
             </Card>
           </div>
         }

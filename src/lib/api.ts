@@ -47,9 +47,9 @@ export const LANGUAGES = [
 ] as const;
 
 export const LABEL_STYLES: Record<string, string> = {
-  CORE_PATTERN: 'bg-successsoft text-success border-success/20',
+  CORE_PATTERN: 'bg-successsoft text-success-ink border-success/20',
   HIGH_PERFORMER_ASSOCIATION: 'bg-infosoft text-info border-info/20',
-  CONTEXT_DEPENDENT: 'bg-warnsoft text-warn border-warn/20',
+  CONTEXT_DEPENDENT: 'bg-warnsoft text-warn-ink border-warn/20',
   RARE_TECHNIQUE: 'bg-accentsoft text-accent border-accent/20',
   UNVERIFIED_HYPOTHESIS: 'bg-hover text-muted border-line',
 };

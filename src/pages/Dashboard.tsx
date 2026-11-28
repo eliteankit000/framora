@@ -33,12 +33,12 @@ export default function Dashboard() {
         actions={
           <>
             <Button icon={<Icon.refresh size={14} />} onClick={() => void reload(true)}>Refresh</Button>
-            <Link to="/app/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>New project</Button></Link>
+            <Link to="/app/studios/projects"><Button variant="primary" icon={<Icon.plus size={14} />}>New project</Button></Link>
           </>
         }
       />
 
-      {error && <Card className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger">{error}</Card>}
+      {error && <Card role="alert" className="mb-4 border-danger/30 bg-dangersoft p-3 text-[13px] text-danger-ink">{error}</Card>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {loading ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[92px]" />) : (
@@ -55,10 +55,10 @@ export default function Dashboard() {
         <Card className="mt-4 border-accent/30 bg-accentsoft/40 p-3.5">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-[13px] font-medium">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent motion-reduce:animate-none" />
               {activeJobs.length} render{activeJobs.length > 1 ? 's' : ''} in flight
             </span>
-            <Link to="/app/queue" className="text-[12.5px] text-accent hover:underline">Open queue</Link>
+            <Link to="/app/studios/queue" className="text-[12.5px] text-accent hover:underline">Open queue</Link>
           </div>
           <div className="mt-2.5 space-y-2">
             {activeJobs.slice(0, 2).map((j) => (
@@ -78,7 +78,7 @@ export default function Dashboard() {
         <div>
           <SectionHeader
             title="Recent projects"
-            action={<Link to="/app/projects" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">All projects <Icon.chevronRight size={13} /></Link>}
+            action={<Link to="/app/studios/projects" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">All projects <Icon.chevronRight size={13} /></Link>}
           />
           {loading ? <ListSkeleton rows={3} /> : !data?.projects.length ? (
             <Card>
@@ -86,31 +86,37 @@ export default function Dashboard() {
                 icon={<Icon.folder size={18} />}
                 title="No projects yet"
                 description="A project holds your script versions, voiceover, references, style choice and render history."
-                action={<Link to="/app/projects"><Button variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</Button></Link>}
+                action={<Link to="/app/studios/projects"><Button variant="primary" size="sm" icon={<Icon.plus size={13} />}>Create a project</Button></Link>}
               />
             </Card>
           ) : (
             <div className="space-y-2">
               {data.projects.map((p) => (
-                <Card key={p.id} className="group cursor-pointer p-3.5 transition-colors hover:border-[#dcd8d0]" onClick={() => navigate(`/app/projects/${p.id}`)}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate text-[13.5px] font-medium">{p.name}</h3>
-                        <Badge tone={p.language === 'hi' ? 'info' : p.language === 'hinglish' ? 'warn' : 'neutral'}>
-                          {p.language === 'hi' ? 'हिंदी' : p.language === 'hinglish' ? 'Hinglish' : 'English'}
-                        </Badge>
-                        <Badge>{p.format === 'short' ? 'Short' : 'Long'} · {p.aspect_ratio}</Badge>
+                <Link
+                  key={p.id}
+                  to={`/app/studios/projects/${p.id}`}
+                  className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Card className="group p-3.5 transition-colors hover:border-line-strong">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="truncate text-[13.5px] font-medium">{p.name}</h3>
+                          <Badge tone={p.language === 'hi' ? 'info' : p.language === 'hinglish' ? 'warn' : 'neutral'}>
+                            {p.language === 'hi' ? 'हिंदी' : p.language === 'hinglish' ? 'Hinglish' : 'English'}
+                          </Badge>
+                          <Badge>{p.format === 'short' ? 'Short' : 'Long'} · {p.aspect_ratio}</Badge>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-[12.5px] text-muted">{p.description || 'No description'}</p>
+                        <div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-muted">
+                          <span className="inline-flex items-center gap-1"><Icon.pen size={11} /> {p.script_count} script{p.script_count === 1 ? '' : 's'}</span>
+                          <span className="inline-flex items-center gap-1"><Icon.clock size={11} /> {timeAgo(p.updated_at)}</span>
+                        </div>
                       </div>
-                      <p className="mt-1 line-clamp-1 text-[12.5px] text-muted">{p.description || 'No description'}</p>
-                      <div className="mt-1.5 flex items-center gap-3 text-[11.5px] text-muted">
-                        <span className="inline-flex items-center gap-1"><Icon.pen size={11} /> {p.script_count} script{p.script_count === 1 ? '' : 's'}</span>
-                        <span className="inline-flex items-center gap-1"><Icon.clock size={11} /> {timeAgo(p.updated_at)}</span>
-                      </div>
+                      <Icon.chevronRight size={15} className="mt-1 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink motion-reduce:transition-none" />
                     </div>
-                    <Icon.chevronRight size={15} className="mt-1 shrink-0 text-line transition-transform group-hover:translate-x-0.5 group-hover:text-muted" />
-                  </div>
-                </Card>
+                  </Card>
+                </Link>
               ))}
             </div>
           )}
@@ -118,7 +124,7 @@ export default function Dashboard() {
           <div className="mt-6">
             <SectionHeader
               title="Recent scripts"
-              action={<Link to="/app/script" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Script Studio <Icon.chevronRight size={13} /></Link>}
+              action={<Link to="/app/studios/script" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Script Studio <Icon.chevronRight size={13} /></Link>}
             />
             {loading ? <Skeleton className="h-32" /> : !data?.scripts.length ? (
               <Card><EmptyState icon={<Icon.pen size={18} />} title="No scripts yet" description="Generate a script and it will be counted, scored and versioned here." /></Card>
@@ -126,13 +132,13 @@ export default function Dashboard() {
               <Card className="overflow-hidden">
                 <Table head={['Title', 'Length', 'Score', 'Updated']}>
                   {data.scripts.map((s) => (
-                    <Tr key={s.id} onClick={() => navigate(`/app/projects/${s.project_id}?tab=script&script=${s.id}`)}>
+                    <Tr key={s.id} onClick={() => navigate(`/app/studios/projects/${s.project_id}?tab=script&script=${s.id}`)}>
                       <Td className="max-w-[220px]"><span className="block truncate font-medium">{s.title}</span></Td>
                       <Td>
-                        <span className={cx('font-mono text-[12px]', s.count_pass ? 'text-success' : 'text-muted')}>
+                        <span className={cx('font-mono text-[12px]', s.count_pass ? 'text-success-ink' : 'text-muted')}>
                           {s.actual_count}/{s.target_count}
                         </span>
-                        {s.count_pass ? <Icon.check size={12} className="ml-1 inline text-success" /> : null}
+                        {s.count_pass ? <Icon.check size={12} className="ml-1 inline text-success-ink" /> : null}
                       </Td>
                       <Td>{s.score != null ? <ScoreRing score={s.score} size={30} /> : <span className="text-muted">—</span>}</Td>
                       <Td className="whitespace-nowrap text-muted">{timeAgo(s.updated_at)}</Td>
@@ -145,22 +151,22 @@ export default function Dashboard() {
         </div>
 
         <div>
-          <SectionHeader title="Render activity" action={<Link to="/app/queue" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Queue <Icon.chevronRight size={13} /></Link>} />
+          <SectionHeader title="Render activity" action={<Link to="/app/studios/queue" className="text-[12.5px] text-muted hover:text-ink inline-flex items-center gap-1">Queue <Icon.chevronRight size={13} /></Link>} />
           {loading ? <ListSkeleton rows={3} /> : !data?.jobs.length ? (
             <Card>
-              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<Link to="/app/video"><Button size="sm">Open Video Studio</Button></Link>} />
+              <EmptyState icon={<Icon.video size={18} />} title="No renders yet" description="Prepare a production in Video Studio to see job progress here." action={<Link to="/app/studios/video"><Button size="sm">Open Video Studio</Button></Link>} />
             </Card>
           ) : (
             <Card className="divide-y divide-line">
               {data.jobs.map((j) => (
-                <button key={j.id} onClick={() => navigate(`/app/queue?job=${j.id}`)} className="block w-full p-3 text-left transition-colors hover:bg-hover/50">
+                <Link key={j.id} to={`/app/studios/queue?job=${j.id}`} className="block w-full p-3 text-left transition-colors hover:bg-hover/50">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-[12.5px] font-medium">{j.project_name}</span>
                     <JobStateBadge status={j.status} />
                   </div>
                   <div className="mt-1.5"><JobProgress status={j.status} progress={j.progress} /></div>
                   <div className="mt-1 text-[11px] text-muted">{timeAgo(j.created_at)} · engine {j.engine}</div>
-                </button>
+                </Link>
               ))}
             </Card>
           )}
@@ -180,8 +186,15 @@ export default function Dashboard() {
                       {q.unit === 'bytes' ? bytes(q.used) : q.used.toFixed(q.unit === 'min' ? 1 : 0)} / {q.unit === 'bytes' ? bytes(q.max) : q.max}
                     </span>
                   </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-[#ECE9E3]">
-                    <div className="h-full rounded-full bg-accent/80" style={{ width: `${Math.min(100, (q.used / q.max) * 100)}%` }} />
+                  <div
+                    role="progressbar"
+                    aria-label={`${q.label} quota`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(Math.min(100, (q.used / q.max) * 100))}
+                    className="h-1.5 overflow-hidden rounded-full bg-subtle"
+                  >
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (q.used / q.max) * 100)}%` }} />
                   </div>
                 </div>
               ))}
@@ -195,10 +208,10 @@ export default function Dashboard() {
             <SectionHeader title="Jump back in" />
             <div className="grid gap-2">
               {[
-                { to: '/app/script', label: 'Generate a script', icon: 'pen' as const, hint: 'Exact length + score' },
-                { to: '/app/dna', label: 'Analyse a transcript', icon: 'dna' as const, hint: 'Evidence ledger' },
-                { to: '/app/references', label: 'Build a reference profile', icon: 'image' as const, hint: 'Measured from your media' },
-                { to: '/app/library', label: 'Browse animation styles', icon: 'film' as const, hint: 'Verified previews only' },
+                { to: '/app/studios/script', label: 'Generate a script', icon: 'pen' as const, hint: 'Exact length + score' },
+                { to: '/app/studios/dna', label: 'Analyse a transcript', icon: 'dna' as const, hint: 'Evidence ledger' },
+                { to: '/app/studios/references', label: 'Build a reference profile', icon: 'image' as const, hint: 'Measured from your media' },
+                { to: '/app/studios/library', label: 'Browse animation styles', icon: 'film' as const, hint: 'Verified previews only' },
               ].map((a) => {
                 const Ico = Icon[a.icon];
                 return (

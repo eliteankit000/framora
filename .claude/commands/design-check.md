@@ -1,34 +1,29 @@
 # /design-check Slash Command
 
-Review the current git diff against `/DESIGN.md` and report any design violations with exact file paths and line numbers.
+Review the current git diff against repository `/DESIGN.md` and report any design violations with exact file paths and line numbers, or run `npm run design:check`.
 
 ## Verification Checklist to Evaluate Against Git Diff:
 
-1. **Color Tokens & Styling:**
-   - Are there any hardcoded hex colors (e.g. `#D97757`, `#1F1E1D`, or other hex values) in JSX/TSX/CSS instead of using `var(--cc-...)` tokens?
-   - Are there any arbitrary Tailwind color classes like `bg-[#...]` or `text-[#...]`?
-   - Is there any accent border or glow added to the prompt composer textarea/inner box? (PROHIBITED)
+1. **Color Tokens & Theme Lock:**
+   - Are active `src/` files, `src/styles.css`, `index.html`, and `tailwind.config.js` strictly light-only (`#FAF9F6` canvas) with `#6244C5` violet accent?
+   - Are there any terracotta accent leaks (`#D97757`, `#f8e5db`), dark-mode toggles (`claude-theme-dark`, `data-theme="dark"`, `dark:`), or legacy `--cc-*` / `*-cc-*` references introduced in active UI?
+   - Note any arbitrary Tailwind color classes (`bg-[#...]`, `text-[#...]`) that should reuse semantic tokens (`bg-bg`, `bg-sidebar`, `bg-surface`, `text-ink`, `text-muted`, `border-line`, `bg-accent`, `bg-accentsoft`, `bg-hover`).
 
 2. **Typography & Layout:**
-   - Has any font other than Geist / Inter (UI) or JetBrains Mono (Code) been introduced?
-   - Has the 3-region viewport layout, sidebar width (280px), top bar height (48px), or conversation max-width (768px) been changed without approval?
+   - Has any unapproved font family been introduced instead of Inter (UI) / monospace?
+   - Is the chat-first workspace (`/app/chat`) and single transforming sidebar (`AppShell.tsx`: 280px expanded / 68px collapsed / mobile drawer) preserved without mounting legacy `ClaudeCodeShell`?
 
-3. **Iconography:**
-   - Are all new icons imported exclusively from `lucide-react`?
-   - Do all Lucide icons maintain `strokeWidth={1.75}` (or `2.0` for confirmation checkmarks/arrows)?
+3. **Iconography & Brand:**
+   - Are icons kept within `src/components/Icons.tsx` (or `lucide-react` if explicitly consistent) with no third-party `@heroicons` or `react-icons` imports?
+   - Does branding consistently use `FRAMORA` without exposing legacy `VISTOON` copy in UI?
 
 4. **Copy & Creator Terminology:**
-   - Are any banned developer words introduced in user-facing copy?
-     Check for: `session`, `diff`, `commit`, `terminal`, `command`, `repo`, `branch`, `PR`, `pull request`, `model`.
-   - Are creator terms used instead (`video`, `project`, `changes`, `render log`, `motion engine`, `export`)?
+   - Are banned developer words (`new session`, `search sessions`, `create pr`, `pull request`, `git diff`) avoided in user-facing JSX strings?
 
-5. **Motion & Animations:**
-   - Are all animations using `cubic-bezier(0.22, 1, 0.36, 1)` and restricted to `transform` and `opacity`?
-   - Is `prefers-reduced-motion` respected?
+5. **Motion & Accessibility:**
+   - Is `prefers-reduced-motion: reduce` respected in CSS transitions/animations?
+   - Are `:focus-visible` violet rings and `aria-current="page"` / `aria-expanded` attributes preserved?
 
 6. **Design Rulebook Sync:**
-   - If a new UI token, icon, or component pattern was introduced, was `/DESIGN.md` updated in the same commit?
-
-## Report Format:
-- List each violation with `file:line`, the offending code/text, and the required fix according to `/DESIGN.md`.
-- If no violations are found, state: `PASS: Current changes strictly adhere to DESIGN.md.`
+   - Was repository `/DESIGN.md` updated in the same commit if a new token or component rule was introduced?
+   - Confirm `npm run design:check` passes with 0 violations.

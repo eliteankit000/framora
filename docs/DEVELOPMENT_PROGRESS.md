@@ -867,3 +867,86 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - [server/lib/sandbox/sandbox-runner.ts](../server/lib/sandbox/sandbox-runner.ts):
   - Replaced all remaining `execAsync` shell invocations (`docker info`, `docker ps`, `docker kill`, `docker rm`) with shell-free `execFileAsync('docker', [...])` + strict `SAFE_CONTAINER_ID_RE` validation, passed `{ shell: false }` to `spawn`, and added Tier-B `scriptFile` POSIX normalization rejecting `..` traversal in `buildHardenedDockerArgs()`.
 - Added [tests/security-media-probe-sandbox.test.ts](../tests/security-media-probe-sandbox.test.ts) covering shell-metacharacter neutralization, hardening flags/`--entrypoint ffprobe`, mocked Docker JSON probe parsing, production fail-closed behavior, quarantine gating, `STORAGE_DIR` path traversal blocking, and Tier-B path traversal rejection.
+
+
+## Frontend UI-01 — Chat-first routing and canonical navigation — 2026-11-28
+
+**STATUS: IMPLEMENTED ON BRANCH; AUTOMATED VERIFICATION NOT RUN IN THIS REMOTE-ONLY SESSION.**
+
+- Confirmed the current FRAMORA product baseline is chat-first and light-only with violet accent `#6244C5`; the uploaded VISTOON plans are historical inputs and their terracotta token is superseded by the current FRAMORA brand decision.
+- `src/App.tsx`: restored the public Landing route at `/`; made the authenticated `/app` shell use the real `ChatWorkspace`; routed `/app` to `/app/chat`; retained studio routes under `/app/studios/*`; added backward-compatible redirects for prior `/app/*` paths; removed active route mounts for the mock `ClaudeCodeShell`.
+- `src/components/AppShell.tsx`: removed the fake Claude Code Shell navigation item and aligned primary/studio navigation and account links with canonical routes.
+- `src/pages/ChatWorkspace.tsx`: updated production continuation and project links to canonical studio routes.
+- Preserved `RequireAuth` and the nested admin authorization guard. No backend, database, auth rules, API contracts, or renderer code changed.
+- **Verification limitation:** GitHub source writes succeeded. Typecheck, build, route/browser tests, accessibility checks, and visual viewport checks were **NOT RUN** here. The legacy `src/claude-shell/*` files remain in the repository but are no longer mounted by application routes.
+- **Next:** run `npm run typecheck`, `npm run build`, existing test suites, and browser checks at mobile/tablet/desktop widths before merging this branch. Continue with UI-02 token compliance only after the missing authoritative design spec pointer is resolved or its approved tokens are verified from current source-of-truth docs.
+
+
+### Frontend UI-01 Verification & Repair (`fix/ui-routing-chat-first`) — 2026-11-28
+
+**STATUS: `VERIFIED` ON BRANCH `fix/ui-routing-chat-first` (Build, Typecheck, Static & Live Chromium Routing Suites Passed); NOT MERGED TO `main`.**
+
+- **Defects Identified & Repaired:**
+  - `src/App.tsx`: added query/hash-preserving `LegacyRedirect` and `LegacyProjectRedirect` helpers so `/app/projects/:projectId` redirects cleanly to canonical `/app/studios/projects/:projectId` and all legacy `/app/*` aliases preserve `?project=`, `?tab=`, `?script=`, `?job=`, and `?asset=` search parameters; updated `RequireAuth` to retain `${location.pathname}${location.search}${location.hash}` in `state.from`; added direct SPA `/app/chat` link fallback in the admin access guard and `*` 404 screen (`<Link to="/app/chat">`).
+  - `src/pages/Auth.tsx`: added safe internal redirect validation (`resolvePostAuthTarget`) on `SignIn` and `SignUp` to return to preserved `state.from` destinations with `/app/chat` default.
+  - `src/components/AppShell.tsx`: added `'Dashboard'` to `pageTitle`; preserved active `?project=` parameter on project-scoped studio sidebar links (`script`, `references`, `video`) and Chat Topbar `Video Studio` button; fixed project tree sub-link `aria-current="page"` and highlight states (`Conversation` vs `Workspace`); synchronized `<NavLink aria-current>` with custom `isActive`; moved mobile menu trigger cleanly inside top headers for `<1024px` viewports; deduplicated sidebar `/api/projects` reload on initial mount / rapid studio switching.
+  - `src/components/ui.tsx`: changed `PageHeader` breadcrumbs from full-reload `<a href>` to React Router `<Link to>`.
+  - Migrated all remaining internal `/app/*` links and navigations to canonical `/app/studios/*` routes across [Dashboard.tsx](../src/pages/Dashboard.tsx), [Projects.tsx](../src/pages/Projects.tsx), [ProjectWorkspace.tsx](../src/pages/ProjectWorkspace.tsx), [ScriptStudio.tsx](../src/pages/ScriptStudio.tsx), [ReferenceStudio.tsx](../src/pages/ReferenceStudio.tsx), [VideoStudio.tsx](../src/pages/VideoStudio.tsx), [Library.tsx](../src/pages/Library.tsx) (passing `?style=`), and [RenderQueue.tsx](../src/pages/RenderQueue.tsx), and changed initial default project sync `setParams` calls in `ScriptStudio.tsx`, `VideoStudio.tsx`, and `ReferenceStudio.tsx` to `{ replace: true }` to eliminate browser Back traps.
+- **Verification Executed After Final Source Edits:**
+  - `npm run typecheck` -> exit `0` (`tsconfig.json` and `tsconfig.server.json`)
+  - `npm run build` -> exit `0` (`vite build`, 48 modules)
+  - `node --import tsx --test tests/ui01-routing-navigation.test.ts` -> exit `0` (`2/2` suites pass: static light-only/`#6244c5`/non-legacy/no-`ClaudeCodeShell` checks + live Chromium E2E against fresh production bundle + isolated in-memory PGlite DB verifying unauth redirects, `state.from` return URL, signup/signin, all canonical routes, non-admin guard, legacy redirects + query preservation, project context + sidebar `aria-current`, SPA breadcrumbs, back/forward history, `*` 404, desktop collapse + 768x1024 / 390x844 mobile drawer, and TOTP MFA admin access with 0 page/console/429 errors)
+  - `npx tsx tests/step5-composer-ui-components.test.ts` -> exit `0` (`26/26` pass)
+  - `npm run test:security` -> exit `0`
+  - `NODE_ENV=test npx tsx tests/step2-workspace.test.ts` -> exit `0` (`38/38` pass)
+  - `npm run design:check` -> exit `1` (pre-existing pointer defect in `framora/DESIGN.md`; not part of UI-01 routing scope)
+- **Added Verification Asset:** [tests/ui01-routing-navigation.test.ts](../tests/ui01-routing-navigation.test.ts).
+- **Not Merged:** Changes remain isolated on `fix/ui-routing-chat-first` pending review/merge.
+
+
+### Frontend UI-02 Design Governance Reconciliation & Checker Repair — 2026-11-28
+
+**STATUS: `IMPLEMENTED & VERIFIED` ON BRANCH `fix/ui-routing-chat-first` (Light-Only / Violet `#6244C5` Baseline Enforced; `CONF-001` Remains `OPEN / BLOCKED` Pending Owner Decision on External Rev 2.1 Proposal); NOT MERGED TO `main`.**
+
+- **Root Cause Identified:**
+  - Repository `framora/DESIGN.md` was a 1-line pointer (`../../DESIGN.md`) referencing an external file outside `.git` containing the unapproved Rev 2.1 dark/terracotta (`#1F1E1D` / `#D97757`) `ClaudeCodeShell` spec conflicted under `CONF-001`.
+  - [AGENTS.md](../AGENTS.md) L23 mirrored that out-of-repo `../../DESIGN.md` pointer and mentioned `"dark/light themes"`, contradicting `AGENTS.md` L21, `CLAUDE.md` §2/§3.3, `PRD.md` §3 (`DEC-005`), `FEATURES.md` §1.1, `docs/BRAND_NAMING_DECISION.md`, and `docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md` (`CONF-001`).
+  - [scripts/check-design.js](../scripts/check-design.js) expected `# FRAMORA — Frontend Design Rulebook & Specification` inside `framora/DESIGN.md` (failing fatally on line 152 before scanning) and targeted only the obsolete unmounted `src/claude-shell/` folder + `--cc-*` CSS variables instead of the active frontend (`src/`, `tailwind.config.js`, `src/styles.css`, `index.html`).
+- **Governance & Token Repairs Implemented:**
+  - [DESIGN.md](../DESIGN.md): replaced the broken external pointer with a self-contained repository-local authoritative rulebook locked to the active owner-approved baseline (**light-only**, warm cream `#FAF9F6`/`#F5F4F0`/`#FFFFFF`, charcoal `#262624`, muted `#66636D`, violet `#6244C5`, single transforming sidebar `AppShell.tsx`, `src/components/Icons.tsx`), explicitly keeping external Rev 2.1 dark/terracotta proposals blocked under `CONF-001`.
+  - [AGENTS.md](../AGENTS.md) & [.claude/commands/design-check.md](../.claude/commands/design-check.md): aligned pointer to repository-local [DESIGN.md](../DESIGN.md) and active light-only `#6244C5` Tailwind architecture.
+  - [docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md](audit/REQUIREMENTS_CONFLICT_REGISTER.md): updated `CONF-001` status details honestly without silently resolving the open owner decision on external `../../DESIGN.md` Rev 2.1.
+  - [scripts/check-design.js](../scripts/check-design.js): updated to resolve repository-local `/DESIGN.md`, enforce `tailwind.config.js` / `src/styles.css` / `index.html` approved tokens, scan all `28` active `src/` UI files while explicitly excluding unmounted `src/claude-shell/` (`30` files), reject dark mode variants/toggles/`ClaudeCodeShell`/`--cc-*`/terracotta hexes/prohibited icon libraries/banned copy/user-facing `VISTOON` strings as hard violations (`exit 1`), and retain informational arbitrary-hex warnings (`20` warnings across `9` files, `exit 0`).
+  - Cleaned remaining active dark/terracotta token leaks without UI redesign: [index.html](../index.html) (`meta[name="theme-color"]` `#1F1E1D` -> `#FAF9F6`), [src/components/ui.tsx](../src/components/ui.tsx) (`accent-ghost` hover `#f8e5db` -> `hover:bg-accent/15`, `Avatar` fallback `#D97757` -> `#6244C5`), [src/components/shared.tsx](../src/components/shared.tsx) (`ScoreRing` mid-tier `#D97757` -> `#6244C5`), and [src/pages/Settings.tsx](../src/pages/Settings.tsx) (default/swatch `#D97757` -> `#6244C5`).
+  - Added [tests/ui02-design-governance.test.ts](../tests/ui02-design-governance.test.ts) covering spec/token consistency, clean `check-design.js` execution, and isolated controlled negative failure detection.
+- **Verification Executed:**
+  - `npm run design:check`, `npm run typecheck`, `npm run build`, `node --import tsx --test tests/ui02-design-governance.test.ts`, `node --import tsx --test tests/ui01-routing-navigation.test.ts`, `npx tsx tests/step5-composer-ui-components.test.ts`, `npm run test:security`, and `NODE_ENV=test npx tsx tests/step2-workspace.test.ts` executed on `fix/ui-routing-chat-first` prior to commit, plus live controlled negative mutation check confirming `design:check` exit `1` on invalid `#D97757` / `dark:` / `--cc-*` violations before clean revert.
+
+
+### Frontend UI-03 Accessibility Audit & Design Token Normalization — 2026-11-28
+
+**STATUS: `IMPLEMENTED & AUTOMATED CHECKS VERIFIED` ON BRANCH `fix/ui-routing-chat-first` (Manual Screen-Reader AT Testing Still Required for Full WCAG 2.2 AA Sign-Off); NOT MERGED TO `main`.**
+
+- **Design Token Normalization (`tailwind.config.js`, `scripts/check-design.js`, `DESIGN.md`, `src/lib/api.ts`, 9 Active UI Files):**
+  - Eliminated all `20` pre-existing `rule-arbitrary-color` neutral hex warnings reported by `npm run design:check` (zero violations, zero arbitrary-color warnings across `28` active `src/` files) while preserving the light-only (`#FAF9F6` warm cream / `#6244C5` violet) UI.
+  - Added semantic Tailwind tokens anchored to existing neutral/status roles: `subtle` (`#ECEAE5`), `line-strong` (`#D8D4CC`), `control` (`#8E8A84` for `>= 3.43:1` WCAG 1.4.11 switch off-track UI contrast), `ink-hover` (`#3A3A37`), `ink-active` (`#2F2F2C`), `media` (`#1D1D1C` exclusively for `MediaPlayer`), and WCAG AA readable text companions `success-ink` (`#2A6845`, `5.86:1` on `successsoft`), `danger-ink` (`#B53D3D`, `4.98:1` on `dangersoft`), and `warn-ink` (`#8A5E18`, `5.07:1` on `warnsoft`).
+  - Replaced low-contrast `placeholder:text-muted/70` (`~3.07:1`) with `placeholder:text-muted` (`5.88:1` on white) in `ui.tsx`, removed duplicate custom hexes across `AnimationStylePicker.tsx`, `AppShell.tsx`, `shared.tsx`, `ui.tsx`, `ChatWorkspace.tsx`, `Dashboard.tsx`, `Landing.tsx`, `Library.tsx` (via `Modal`), and `ScriptStudio.tsx`.
+- **Shared Primitive & Page Accessibility Upgrades:**
+  - [src/components/ui.tsx](../src/components/ui.tsx): extracted shared `useDialogA11y` hook capturing pre-dialog trigger focus synchronously before React child `autoFocus`, moving focus into the dialog, trapping `Tab`/`Shift+Tab`, dismissing cleanly on `Escape`, and restoring focus on close/unmount; upgraded `Modal`, `Dropdown` (`aria-haspopup`, `aria-expanded`, `aria-controls`, `role="menu"`/`menuitem`, arrow/Escape navigation), `Tabs` (`ArrowLeft`/`ArrowRight`/`Home`/`End`, roving `tabIndex`), `Segmented` (`role="group"`, `aria-pressed`), `Field`/`Input`/`Textarea`/`Select`/`Switch` automatic `id` + `aria-describedby` + `aria-invalid` linking via `FieldCtx`, `Progress` `role="progressbar"`, `Alert`/`ToastProvider` live status/alert announcements, `Tooltip` focus visibility (`group-focus-within:opacity-100`), `PageHeader` breadcrumb `aria-label` + `aria-current="page"`, keyboard-activatable `Tr`, and `EmptyState` `headingLevel` defaulting to `<h2>`.
+  - [src/components/shared.tsx](../src/components/shared.tsx): upgraded `ConfirmDialog` (`useDialogA11y`, `role="alertdialog"`, `aria-modal="true"`, `aria-labelledby`, `aria-describedby`), `FileDrop` (`Space` scroll prevention, disabled `tabIndex={-1}`, `aria-disabled`), `ScoreRing` (`role="img"`, accessible score summary, `#B53D3D` low-score AA ink), `MediaPlayer` (`bg-media`, explicit `type="button"`, `group-focus-within` controls), and `QACheckList` (`sr-only` pass/fail prefix).
+  - [src/components/AppShell.tsx](../src/components/AppShell.tsx): added keyboard `Skip to main content` link targeting `<main id="main-content">`, `useDialogA11y` (`role="dialog"`, `aria-modal="true"`, `Escape` + focus restoration) on the mobile navigation drawer, `aria-label="Render queue"` on the header queue link, and removed duplicate `<h1>` in the non-chat top bar so every route renders exactly one visible `<h1>`.
+  - Updated active pages (`Landing.tsx`, `Auth.tsx`, `Dashboard.tsx`, `Projects.tsx`, `ProjectWorkspace.tsx`, `ScriptStudio.tsx`, `DnaAnalyzer.tsx`, `ReferenceStudio.tsx`, `VideoStudio.tsx`, `Library.tsx`, `RenderQueue.tsx`, `Settings.tsx`, `Admin.tsx`): replaced native `window.confirm()` calls in `Projects.tsx` and `ProjectWorkspace.tsx` with `ConfirmDialog`; replaced the custom `Library.tsx` overlay with `Modal` and the custom `ProjectWorkspace.tsx` tab row with `Tabs`; converted `Dashboard.tsx` project cards/jobs to keyboard links; exposed text password-strength indicator in `Auth.tsx`; repaired heading level skips (`Projects`, `Library`, `ProjectWorkspace`, `ReferenceStudio`, `VideoStudio`, `Landing`, `Admin`); and added explicit labels/`aria-pressed`/`aria-current` across filter/project controls.
+  - Updated [DESIGN.md](../DESIGN.md) to reflect normalized tokens and UI-03 accessibility controls, and aligned two `UI-01` assertions in [tests/ui01-routing-navigation.test.ts](../tests/ui01-routing-navigation.test.ts) with single-`<h1>` semantics.
+- **Verification Executed After Final Edits:**
+  - `npm run design:check` -> exit `0` (`0 violations, 0 warnings across 28 active files`)
+  - `npm run typecheck` -> exit `0`
+  - `npm run build` -> exit `0` (`vite build`, `48` modules)
+  - `npx tsx --test tests/ui03-accessibility-tokens.test.ts` -> exit `0` (`2/2` pass: zero arbitrary-hex warnings, WCAG luminance contrast baseline, and headless Chromium E2E across `1440x900`, `768x1024`, `390x844` verifying skip links, `Modal` trap/Escape/restore, `Dropdown` ARIA/Escape, `ConfirmDialog`, `Tabs` arrow keys, form label/hint/error wiring, single `<h1>` without skipped levels, unlabeled-control sweep, and zero horizontal overflow)
+  - `npx tsx --test tests/ui02-design-governance.test.ts` -> exit `0` (`3/3` pass)
+  - `npx tsx --test tests/ui01-routing-navigation.test.ts` -> exit `0` (`2/2` pass)
+  - `npx tsx tests/step5-composer-ui-components.test.ts` -> exit `0` (`26/26` pass)
+  - `npm run test:security` -> exit `0` (`Security slice PASS`)
+  - `npx tsx tests/step2-workspace.test.ts` -> exit `0` (`38/38` pass)
+- **API Requests / Out-of-Scope Notes:** No new backend API contracts were required for UI-03 remediation; backend auth, database, and renderer modules were untouched.
+- **Remaining Verification:** Manual screen-reader / assistive-technology evaluation (NVDA, VoiceOver, JAWS) remains required before claiming full assistive-technology WCAG 2.2 AA compliance.
+- **Not Merged:** Changes remain isolated on `fix/ui-routing-chat-first` pending owner review/merge.

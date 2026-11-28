@@ -33,7 +33,7 @@ export default function VideoStudio() {
   const [storyboardKey, setStoryboardKey] = useState(0);
 
   useEffect(() => {
-    if (!projectId && projects.data?.projects.length) setParams({ project: projects.data.projects[0].id });
+    if (!projectId && projects.data?.projects.length) setParams({ project: projects.data.projects[0].id }, { replace: true });
   }, [projects.data, projectId, setParams]);
 
   useEffect(() => {
@@ -126,18 +126,18 @@ export default function VideoStudio() {
 
   if (projects.loading) return <Skeleton className="h-96" />;
   if (!projects.data?.projects.length) {
-    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<Link to="/app/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>} /></Card>;
+    return <Card><EmptyState icon={<Icon.folder size={18} />} title="Create a project first" description="A production needs a project, a saved script and a published style." action={<Link to="/app/studios/projects"><Button variant="primary" size="sm">Go to projects</Button></Link>} /></Card>;
   }
 
   return (
     <div>
       <PageHeader
-        breadcrumbs={[{ label: 'Projects', href: '/app/projects' }, ...(detail.data?.project ? [{ label: detail.data.project.name, href: `/app/projects/${projectId}` }] : []), { label: 'Video Studio' }]}
+        breadcrumbs={[{ label: 'Projects', href: '/app/studios/projects' }, ...(detail.data?.project ? [{ label: detail.data.project.name, href: `/app/studios/projects/${projectId}` }] : []), { label: 'Video Studio' }]}
         title="Video Studio"
         description="Cloud rendering is not configured. Local rendering is disabled, so production requests are paused until a cloud worker is implemented."
         actions={
           <div className="w-[200px]">
-            <Select value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
+            <Select aria-label="Select project" value={projectId ?? ''} onChange={(e) => setParams({ project: e.target.value })}>
               {projects.data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </div>
@@ -148,7 +148,7 @@ export default function VideoStudio() {
         {/* config */}
         <div className="space-y-3">
           <Card className="p-4">
-            <h3 className="text-[13.5px] font-semibold">Production setup</h3>
+            <h2 className="text-[13.5px] font-semibold">Production setup</h2>
             <div className="mt-3 space-y-3">
               <Field label="Script version" hint={detail.data?.scripts?.length ? undefined : 'No saved script — generate one first.'}>
                 <Select value={cfg.scriptId} onChange={(e) => setCfg({ ...cfg, scriptId: e.target.value })}>
@@ -249,7 +249,7 @@ export default function VideoStudio() {
                         <div className="mt-2"><QACheckList checks={selectedStyle.qa_report.checks} /></div>
                       </details>
                     )}
-                    <Link to="/app/library" className="mt-3 inline-flex items-center gap-1 text-[12px] text-accent hover:underline">Browse all styles <Icon.arrowRight size={12} /></Link>
+                    <Link to="/app/studios/library" className="mt-3 inline-flex items-center gap-1 text-[12px] text-accent hover:underline">Browse all styles <Icon.arrowRight size={12} /></Link>
                   </div>
                 </div>
               )}

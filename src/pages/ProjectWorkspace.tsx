@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icons';
-import { Alert, Badge, Button, Card, Dropdown, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Table, Td, Textarea, Tr, cx, useToast } from '../components/ui';
+import { Alert, Badge, Button, Card, Dropdown, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Td, Textarea, Tr, cx, useToast } from '../components/ui';
 import { ConfirmDialog, FileDrop, JobProgress, JobStateBadge, ListSkeleton, QACheckList, ScoreRing, DownloadLink } from '../components/shared';
 import { useApi } from '../lib/hooks';
 import { api, LANGUAGES } from '../lib/api';
@@ -58,7 +58,7 @@ export default function ProjectWorkspace() {
   if (error || !project) {
     return (
       <Card>
-        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<Link to="/app/projects"><Button>Back to projects</Button></Link>} />
+        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<Link to="/app/studios/projects"><Button>Back to projects</Button></Link>} />
       </Card>
     );
   }
@@ -69,7 +69,7 @@ export default function ProjectWorkspace() {
   return (
     <div>
       <PageHeader
-        breadcrumbs={[{ label: 'Projects', href: '/app/projects' }, { label: project.name }]}
+        breadcrumbs={[{ label: 'Projects', href: '/app/studios/projects' }, { label: project.name }]}
         title={project.name}
         description={project.description || 'No description'}
         actions={
@@ -78,12 +78,12 @@ export default function ProjectWorkspace() {
               trigger={<Button icon={<Icon.more size={15} />}>Manage</Button>}
               items={[
                 { label: 'Edit details', icon: <Icon.pen size={14} />, onClick: openEdit },
-                { label: 'Duplicate project', icon: <Icon.copy size={14} />, onClick: async () => { const r = await api.post<{ project: any }>(`/api/projects/${projectId}/duplicate`); push({ title: 'Duplicated', description: r.project.name, tone: 'success' }); navigate(`/app/projects/${r.project.id}`); } },
+                { label: 'Duplicate project', icon: <Icon.copy size={14} />, onClick: async () => { const r = await api.post<{ project: any }>(`/api/projects/${projectId}/duplicate`); push({ title: 'Duplicated', description: r.project.name, tone: 'success' }); navigate(`/app/studios/projects/${r.project.id}`); } },
                 { label: project.status === 'archived' ? 'Restore' : 'Archive', icon: <Icon.layers size={14} />, onClick: async () => { await api.patch(`/api/projects/${projectId}`, { status: project.status === 'archived' ? 'active' : 'archived' }); push({ title: 'Project updated', tone: 'success' }); await reload(true); } },
                 { label: 'Delete project', icon: <Icon.trash size={14} />, danger: true, onClick: () => setDeleteOpen(true) },
               ]}
             />
-            <Link to={`/app/script?project=${projectId}`}><Button variant="primary" icon={<Icon.pen size={14} />}>Script Studio</Button></Link>
+            <Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" icon={<Icon.pen size={14} />}>Script Studio</Button></Link>
           </>
         }
       />
@@ -98,35 +98,32 @@ export default function ProjectWorkspace() {
         <span className="text-[11.5px] text-muted">Updated {timeAgo(project.updated_at)}</span>
       </div>
 
-      <div className="mb-5 flex gap-1 border-b border-line">
-        {[
-          { id: 'overview', label: 'Overview' },
-          { id: 'script', label: 'Scripts', count: data?.scripts.length },
-          { id: 'assets', label: 'Assets', count: data?.assets.length },
-          { id: 'renders', label: 'Renders', count: data?.jobs.length },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={cx('-mb-px border-b-2 px-3 py-2 text-[13px] font-medium transition-colors', tab === t.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink')}
-          >
-            {t.label}{typeof t.count === 'number' && <span className="ml-1.5 text-[11.5px] text-muted">{t.count}</span>}
-          </button>
-        ))}
+      <div className="mb-5">
+        <Tabs
+          label="Project sections"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'overview', label: 'Overview' },
+            { id: 'script', label: 'Scripts', count: data?.scripts.length },
+            { id: 'assets', label: 'Assets', count: data?.assets.length },
+            { id: 'renders', label: 'Renders', count: data?.jobs.length },
+          ]}
+        />
       </div>
 
       {tab === 'overview' && (
         <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
           <div className="space-y-4">
             <Card className="p-4">
-              <h3 className="text-[13.5px] font-semibold">Pipeline status</h3>
+              <h2 className="text-[13.5px] font-semibold">Pipeline status</h2>
               <div className="mt-3 space-y-2.5">
                 {[
-                  { label: 'Script saved', done: Boolean(latestScript), detail: latestScript ? `${latestScript.actual_count} words · score ${latestScript.score ?? '—'}` : 'No script yet', to: `/app/script?project=${projectId}` },
-                  { label: 'Voiceover & references', done: data!.assets.length > 0, detail: `${data!.assets.length} asset(s) uploaded`, to: `/app/references?project=${projectId}` },
-                  { label: 'Private reference profile', done: Boolean(data!.videoProject?.reference_profile_id || data!.profiles.length), detail: `${data!.profiles.length} profile(s) on this account`, to: '/app/references' },
-                  { label: 'Published style selected', done: Boolean(data!.videoProject?.style_id), detail: data!.videoProject?.style_id ? 'Style attached' : 'Not selected', to: `/app/video?project=${projectId}` },
-                  { label: 'Render completed', done: latestJob?.status === 'completed', detail: latestJob ? `Last job: ${latestJob.status}` : 'No render yet', to: '/app/queue' },
+                  { label: 'Script saved', done: Boolean(latestScript), detail: latestScript ? `${latestScript.actual_count} words · score ${latestScript.score ?? '—'}` : 'No script yet', to: `/app/studios/script?project=${projectId}` },
+                  { label: 'Voiceover & references', done: data!.assets.length > 0, detail: `${data!.assets.length} asset(s) uploaded`, to: `/app/studios/references?project=${projectId}` },
+                  { label: 'Private reference profile', done: Boolean(data!.videoProject?.reference_profile_id || data!.profiles.length), detail: `${data!.profiles.length} profile(s) on this account`, to: `/app/studios/references?project=${projectId}` },
+                  { label: 'Published style selected', done: Boolean(data!.videoProject?.style_id), detail: data!.videoProject?.style_id ? 'Style attached' : 'Not selected', to: `/app/studios/video?project=${projectId}` },
+                  { label: 'Render completed', done: latestJob?.status === 'completed', detail: latestJob ? `Last job: ${latestJob.status}` : 'No render yet', to: '/app/studios/queue' },
                 ].map((s) => (
                   <Link key={s.label} to={s.to} className="flex items-center gap-2.5 rounded-md border border-line bg-bg px-2.5 py-2 transition-colors hover:bg-hover/60">
                     <span className={cx('flex h-5 w-5 items-center justify-center rounded-full border', s.done ? 'border-success/30 bg-successsoft text-success' : 'border-line bg-surface text-muted')}>
@@ -146,19 +143,19 @@ export default function ProjectWorkspace() {
               <Card className="p-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="text-[13.5px] font-semibold">{latestScript.title}</h3>
+                    <h2 className="text-[13.5px] font-semibold">{latestScript.title}</h2>
                     <p className="mt-0.5 text-[11.5px] text-muted">v{latestScript.version} · {timeAgo(latestScript.updated_at)}</p>
                   </div>
                   {latestScript.score != null && <ScoreRing score={latestScript.score} size={54} />}
                 </div>
                 <div className="mt-3 flex items-center gap-3 rounded-md border border-line bg-bg px-2.5 py-2 text-[12px]">
                   <span className="text-muted">Length</span>
-                  <span className={cx('font-mono', latestScript.count_pass ? 'text-success' : 'text-danger')}>
+                  <span className={cx('font-mono', latestScript.count_pass ? 'text-success-ink' : 'text-danger-ink')}>
                     {latestScript.actual_count} / {latestScript.target_count} {latestScript.target_type}
                   </span>
                   {latestScript.count_pass ? <Badge tone="success">exact</Badge> : <Badge tone="danger">off target</Badge>}
                 </div>
-                <Link to={`/app/script?project=${projectId}&script=${latestScript.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">
+                <Link to={`/app/studios/script?project=${projectId}&script=${latestScript.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">
                   Open in Script Studio <Icon.arrowRight size={12} />
                 </Link>
               </Card>
@@ -167,7 +164,7 @@ export default function ProjectWorkspace() {
 
           <div className="space-y-4">
             <Card className="p-4">
-              <h3 className="text-[13.5px] font-semibold">Project details</h3>
+              <h2 className="text-[13.5px] font-semibold">Project details</h2>
               <dl className="mt-3 space-y-2 text-[12.5px]">
                 {[
                   ['Format', project.format === 'short' ? 'Short' : 'Long form'],
@@ -187,11 +184,11 @@ export default function ProjectWorkspace() {
             {latestJob && (
               <Card className="p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[13.5px] font-semibold">Latest render</h3>
+                  <h2 className="text-[13.5px] font-semibold">Latest render</h2>
                   <JobStateBadge status={latestJob.status} />
                 </div>
                 <div className="mt-2.5"><JobProgress status={latestJob.status} progress={latestJob.progress} /></div>
-                <Link to={`/app/queue?job=${latestJob.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">Open job <Icon.arrowRight size={12} /></Link>
+                <Link to={`/app/studios/queue?job=${latestJob.id}`} className="mt-3 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">Open job <Icon.arrowRight size={12} /></Link>
               </Card>
             )}
           </div>
@@ -202,7 +199,7 @@ export default function ProjectWorkspace() {
         <div>
           {!data!.scripts.length ? (
             <Card>
-              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<Link to={`/app/script?project=${projectId}`}><Button variant="primary" size="sm">Open Script Studio</Button></Link>} />
+              <EmptyState icon={<Icon.pen size={18} />} title="No script versions yet" description="Generate a script in Script Studio — every save becomes a version you can revert to." action={<Link to={`/app/studios/script?project=${projectId}`}><Button variant="primary" size="sm">Open Script Studio</Button></Link>} />
             </Card>
           ) : (
             <div className="space-y-2">
@@ -210,14 +207,14 @@ export default function ProjectWorkspace() {
                 <Card key={s.id} className="flex items-center gap-3 p-3.5">
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[13px] font-medium">{s.title}</h3>
+                      <h2 className="text-[13px] font-medium">{s.title}</h2>
                       <Badge>v{s.version}</Badge>
                       {s.count_pass ? <Badge tone="success">exact length</Badge> : <Badge tone="warn">length differs</Badge>}
                     </div>
                     <p className="mt-1 text-[11.5px] text-muted">{s.actual_count} / {s.target_count} {s.target_type} · {timeAgo(s.created_at)}</p>
                   </div>
                   {s.score != null && <ScoreRing score={s.score} size={38} />}
-                  <Link to={`/app/script?project=${projectId}&script=${s.id}`}><Button size="sm">Open</Button></Link>
+                  <Link to={`/app/studios/script?project=${projectId}&script=${s.id}`}><Button size="sm">Open</Button></Link>
                 </Card>
               ))}
             </div>
@@ -230,7 +227,7 @@ export default function ProjectWorkspace() {
       {tab === 'renders' && (
         <div>
           {!data!.jobs.length ? (
-            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<Link to={`/app/video?project=${projectId}`}><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
+            <Card><EmptyState icon={<Icon.video size={18} />} title="No renders for this project" description="The development reference renderer can create local storyboard and MP4 artifacts. Production cloud rendering is not configured." action={<Link to={`/app/studios/video?project=${projectId}`}><Button size="sm" variant="primary">Open Video Studio</Button></Link>} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <Table head={['Job', 'Status', 'Progress', 'Attempts', 'Created', '']}>
@@ -241,7 +238,7 @@ export default function ProjectWorkspace() {
                     <Td className="w-[160px]"><JobProgress status={j.status} progress={j.progress} /></Td>
                     <Td>{j.attempts}</Td>
                     <Td className="whitespace-nowrap text-muted">{timeAgo(j.created_at)}</Td>
-                    <Td><Link to={`/app/queue?job=${j.id}`}><Button size="sm">Open</Button></Link></Td>
+                    <Td><Link to={`/app/studios/queue?job=${j.id}`}><Button size="sm">Open</Button></Link></Td>
                   </Tr>
                 ))}
               </Table>
@@ -276,7 +273,7 @@ export default function ProjectWorkspace() {
           try {
             await api.del(`/api/projects/${projectId}`);
             push({ title: 'Project deleted', tone: 'success' });
-            navigate('/app/projects');
+            navigate('/app/studios/projects');
           } catch (err: any) {
             push({ title: 'Delete failed', description: err.message, tone: 'error' });
           }
@@ -290,6 +287,7 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
   const { push } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [kind, setKind] = useState<'voiceover' | 'reference_video' | 'reference_image'>('voiceover');
+  const [confirmAssetId, setConfirmAssetId] = useState<string | null>(null);
 
   const upload = async (file: File) => {
     setBusy(kind);
@@ -307,8 +305,7 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
     }
   };
 
-  const remove = async (id: string) => {
-    if (!confirm('Delete this asset from private storage?')) return;
+  const executeRemove = async (id: string) => {
     try {
       await api.del(`/api/assets/${id}`);
       push({ title: 'Asset deleted', tone: 'success' });
@@ -328,10 +325,10 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
     <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
       <div className="space-y-3">
         <Card className="p-4">
-          <h3 className="text-[13.5px] font-semibold">Upload an asset</h3>
+          <h2 className="text-[13.5px] font-semibold">Upload an asset</h2>
           <p className="mt-0.5 text-[12px] text-muted">Files are checked by signature, stored privately, and only served to you.</p>
           <div className="mt-3">
-            <Select value={kind} onChange={(e) => setKind(e.target.value as any)}>
+            <Select aria-label="Asset type" value={kind} onChange={(e) => setKind(e.target.value as any)}>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
             </Select>
           </div>
@@ -351,7 +348,7 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
       </div>
 
       <div>
-        <h3 className="mb-2 text-[13.5px] font-semibold">Project assets <span className="text-muted">({assets.length})</span></h3>
+        <h2 className="mb-2 text-[13.5px] font-semibold">Project assets <span className="text-muted">({assets.length})</span></h2>
         {!assets.length ? (
           <Card><EmptyState icon={<Icon.upload size={18} />} title="No assets yet" description="Upload a voiceover and at least one visual reference to unlock reference analysis and rendering." /></Card>
         ) : (
@@ -371,15 +368,25 @@ function AssetsTab({ projectId, assets, onChanged }: { projectId: string; assets
                   </div>
                 </div>
                 {a.kind !== 'voiceover' && (
-                  <Link to={`/app/references?asset=${a.id}&project=${projectId}`}><Button size="sm" icon={<Icon.sparkles size={12} />}>Analyse</Button></Link>
+                  <Link to={`/app/studios/references?asset=${a.id}&project=${projectId}`}><Button size="sm" icon={<Icon.sparkles size={12} />}>Analyse</Button></Link>
                 )}
                 <a href={`/api/assets/${a.id}/file`} target="_blank" rel="noreferrer"><IconButton label="Open file"><Icon.external size={14} /></IconButton></a>
-                <IconButton label="Delete asset" onClick={() => remove(a.id)}><Icon.trash size={14} /></IconButton>
+                <IconButton label="Delete asset" onClick={() => setConfirmAssetId(a.id)}><Icon.trash size={14} /></IconButton>
               </Card>
             ))}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmAssetId)}
+        onClose={() => setConfirmAssetId(null)}
+        danger
+        title="Delete this asset?"
+        description="This removes the uploaded media file from private project storage. This cannot be undone."
+        confirmLabel="Delete asset"
+        onConfirm={() => { if (confirmAssetId) void executeRemove(confirmAssetId); }}
+      />
     </div>
   );
 }

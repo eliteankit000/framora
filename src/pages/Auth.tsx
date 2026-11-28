@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+function resolvePostAuthTarget(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from;
+  if (typeof from !== 'string') return '/app/chat';
+  if (!from.startsWith('/') || from.startsWith('//')) return '/app/chat';
+  if (from === '/signin' || from === '/signup') return '/app/chat';
+  return from;
+}
 import { Logo } from '../components/logo';
 import { Alert, Button, Card, Field, Input, cx } from '../components/ui';
 import { api, type User } from '../lib/api';
@@ -14,6 +22,7 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const submit = async (e: React.FormEvent) => {
@@ -23,7 +32,7 @@ export function SignIn() {
     try {
       const res = await api.post<{ user: User }>('/api/auth/signin', { email, password, mfaCode: mfaCode || undefined });
       setUser(res.user);
-      navigate('/app');
+      navigate(resolvePostAuthTarget(location.state), { replace: true });
     } catch (err: any) {
       setError(err.message);
       if (err.payload?.mfaRequired) {
@@ -53,7 +62,7 @@ export function SignIn() {
         <p className="text-[11.5px] text-muted">Controlled beta · light theme only</p>
       </div>
 
-      <div className="flex items-center justify-center px-5 py-12">
+      <main id="main-content" className="flex items-center justify-center px-5 py-12">
         <div className="w-full max-w-[380px]">
           <div className="mb-6 lg:hidden"><Logo size={26} /></div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in to FRAMORA</h1>
@@ -92,7 +101,7 @@ export function SignIn() {
             No account? <Link to="/signup" className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Create one</Link>
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
@@ -102,6 +111,7 @@ export function SignUp() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setUser } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const strength = Math.min(4, Math.floor(form.password.length / 4) + (/[A-Z]/.test(form.password) ? 1 : 0) + (/\d/.test(form.password) ? 1 : 0));
@@ -114,7 +124,7 @@ export function SignUp() {
     try {
       const res = await api.post<{ user: User }>('/api/auth/signup', { email: form.email, password: form.password, displayName: form.displayName });
       setUser(res.user);
-      navigate('/app');
+      navigate(resolvePostAuthTarget(location.state), { replace: true });
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -123,7 +133,7 @@ export function SignUp() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-5 py-12">
+    <main id="main-content" className="flex min-h-screen items-center justify-center px-5 py-12">
       <div className="w-full max-w-[400px]">
         <Link to="/" className="mb-7 inline-flex"><Logo size={26} /></Link>
         <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Create your workspace</h1>
@@ -138,10 +148,15 @@ export function SignUp() {
           <Field label="Password" hint="At least 10 characters. Breached-password screening is enabled where the auth provider supports it.">
             <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••••" required minLength={10} />
           </Field>
-          <div className="flex gap-1">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <span key={i} className={cx('h-1 flex-1 rounded-full', i < strength ? (strength >= 3 ? 'bg-success' : 'bg-accent') : 'bg-line')} />
-            ))}
+          <div>
+            <div className="flex gap-1" aria-hidden="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <span key={i} className={cx('h-1 flex-1 rounded-full', i < strength ? (strength >= 3 ? 'bg-success' : 'bg-accent') : 'bg-line')} />
+              ))}
+            </div>
+            <p className="mt-1 text-[11.5px] text-muted" aria-live="polite">
+              {form.password ? `Password strength: ${['Very weak', 'Weak', 'Fair', 'Good', 'Strong'][strength]}` : 'Minimum 10 characters'}
+            </p>
           </div>
           <Field label="Confirm password">
             <Input type="password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} placeholder="••••••••••" required />
@@ -157,6 +172,6 @@ export function SignUp() {
           Already have an account? <Link to="/signin" className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Sign in</Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

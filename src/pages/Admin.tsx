@@ -272,7 +272,7 @@ function PackageCard({ pkg, onChange, onInspect }: { pkg: any; onChange: () => v
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="text-[13.5px] font-semibold">{pkg.name}</h3>
+            <h2 className="text-[13.5px] font-semibold">{pkg.name}</h2>
             <Badge tone={pkg.kind === 'setup' ? 'info' : 'accent'}>{pkg.kind}</Badge>
             <Badge tone={STATUS_TONE[pkg.status] ?? 'neutral'}>{pkg.status}</Badge>
           </div>
@@ -343,7 +343,7 @@ function ImportPackageModal({ open, onClose, onDone }: { open: boolean; onClose:
         <FileDrop accept=".zip,application/zip" label="Drop a .zip package" hint="Path traversal, symlinks, nested archives and compression bombs are rejected" busy={busy} onFile={upload} />
         {result && (
           <div className="rounded-md border border-danger/30 bg-dangersoft p-3">
-            <div className="text-[12px] font-medium text-danger">Rejected by static inspection</div>
+            <div className="text-[12px] font-medium text-danger-ink">Rejected by static inspection</div>
             <ul className="mt-1.5 list-inside list-disc text-[11.5px] text-ink/80">{result.errors?.map((e: string) => <li key={e}>{e}</li>)}</ul>
             <div className="mt-2 font-mono text-[10.5px] text-muted">sha256 {result.sha256?.slice(0, 32)}… · {result.counts?.total} entries · ratio {result.compressionRatio}:1</div>
           </div>
@@ -385,7 +385,7 @@ function InspectionModal({ data, onClose }: { data: any; onClose: () => void }) 
               {!data.report.textInspection.documentsRead.length && <span className="text-[11.5px] text-muted">No readable Markdown or text documents.</span>}
             </div>
             {data.report.textInspection.warnings.length > 0 && (
-              <ul className="mt-2 list-inside list-disc text-[11px] text-warn">{data.report.textInspection.warnings.map((warning: string) => <li key={warning}>{warning}</li>)}</ul>
+              <ul className="mt-2 list-inside list-disc text-[11px] text-warn-ink">{data.report.textInspection.warnings.map((warning: string) => <li key={warning}>{warning}</li>)}</ul>
             )}
           </Card>
         )}
