@@ -9,6 +9,8 @@ import ProjectWorkspace from './pages/ProjectWorkspace';
 import ScriptStudio from './pages/ScriptStudio';
 import DnaAnalyzer from './pages/DnaAnalyzer';
 import ReferenceStudio from './pages/ReferenceStudio';
+import CreateStudio from './pages/CreateStudio';
+import EditStudio from './pages/EditStudio';
 import VideoStudio from './pages/VideoStudio';
 import Library from './pages/Library';
 import RenderQueue from './pages/RenderQueue';
@@ -130,6 +132,8 @@ export default function App() {
           <Route path="script" element={<ScriptStudio />} />
           <Route path="dna" element={<DnaAnalyzer />} />
           <Route path="references" element={<ReferenceStudio />} />
+          <Route path="create" element={<CreateStudio />} />
+          <Route path="edit" element={<EditStudio />} />
           <Route path="video" element={<VideoStudio />} />
           <Route path="library" element={<Library />} />
           <Route path="templates" element={<Templates />} />

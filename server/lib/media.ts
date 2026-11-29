@@ -5,7 +5,21 @@ import path from 'node:path';
 import ffmpegStatic from 'ffmpeg-static';
 
 export const FFMPEG = (process.env.VISTOON_FFMPEG ?? ffmpegStatic ?? '') as string;
-export const PYTHON = process.env.VISTOON_PYTHON ?? 'python3';
+function resolveDefaultPython(): string {
+  if (process.env.VISTOON_PYTHON) return process.env.VISTOON_PYTHON;
+  if (process.platform === 'win32') {
+    for (const candidate of [
+      'C:\\Program Files\\Python311\\python.exe',
+      'C:\\Program Files\\Python312\\python.exe',
+      'C:\\Program Files\\Python313\\python.exe',
+    ]) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return 'python';
+  }
+  return 'python3';
+}
+export const PYTHON = resolveDefaultPython();
 export const PY_DIR = path.resolve(process.cwd(), 'server/engine/py');
 export const HAS_FFMPEG = Boolean(FFMPEG) && fs.existsSync(FFMPEG);
 

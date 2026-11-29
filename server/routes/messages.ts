@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { db, now, uid } from '../db.ts';
 import { requireAuth, requireVerifiedEmail, ownedOr404 } from '../lib/auth.ts';
 import { getAssistantResponder, MockResponder, StubResponder } from '../lib/assistant-responder.ts';
+import { withTransaction } from '../db.ts';
+import { resolveCreateModeAccessTx } from '../lib/create-mode/access.ts';
+import { CreateModeResponder } from '../lib/create-mode/orchestrator.ts';
+import { resolveEditModeAccessTx } from '../lib/edit-mode/access.ts';
+import { EditModeResponder } from '../lib/edit-mode/orchestrator.ts';
 import { isAllowedPublicStyle } from '../lib/style-verification.ts';
 
 export const messagesRouter = Router();
@@ -57,17 +62,56 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
   const parsed = z.object({
     content: z.string().trim().min(1).max(10000),
     attachments: z.array(z.string()).optional().default([]),
+    attachmentRoles: z.record(z.string(), z.string()).optional().default({}),
+    selectionContext: z.record(z.string(), z.unknown()).optional(),
     directionMode: z.enum(['ask', 'auto', 'plan']).optional(),
     animationStyle: z.string().optional(),
     visualMode: z.string().optional(),
     aspectRatio: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
     editingMode: z.boolean().optional(),
     sourceVideo: z.string().optional(),
+    composerMode: z.enum(['create', 'edit']).optional(),
   }).safeParse(req.body);
 
-  if (!parsed.success) return res.status(400).json({ error: 'Message content is required' });
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid message payload or mode' });
 
-  const { content, attachments, directionMode, animationStyle, visualMode, aspectRatio, editingMode, sourceVideo } = parsed.data;
+  const {
+    content,
+    attachments,
+    attachmentRoles,
+    selectionContext,
+    directionMode,
+    animationStyle,
+    visualMode,
+    aspectRatio,
+    editingMode,
+    sourceVideo,
+    composerMode,
+  } = parsed.data;
+
+  if (composerMode === 'create') {
+    const access = await withTransaction(
+      { tenantId: req.user!.id, userId: req.user!.id, roleContext: 'api', purpose: 'messages_create_mode_gate' },
+      (tx) => resolveCreateModeAccessTx(tx, req.user),
+    );
+    if (!access.authorized) {
+      return res.status(403).json({
+        error: access.reason,
+        code: 'CREATE_MODE_INTERNAL_ONLY',
+      });
+    }
+  } else if (composerMode === 'edit') {
+    const access = await withTransaction(
+      { tenantId: req.user!.id, userId: req.user!.id, roleContext: 'api', purpose: 'messages_edit_mode_gate' },
+      (tx) => resolveEditModeAccessTx(tx, req.user),
+    );
+    if (!access.authorized) {
+      return res.status(403).json({
+        error: access.reason,
+        code: 'EDIT_MODE_INTERNAL_ONLY',
+      });
+    }
+  }
 
   // Validate animation style if explicitly provided
   if (animationStyle && !isAllowedPublicStyle(animationStyle)) {
@@ -79,9 +123,9 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
     return res.status(400).json({ error: 'Invalid visual mode' });
   }
 
-  // Check editing mode requirement: must have video attached
+  // Legacy inline editing mode check applies only to General Chat inline editing toggle
   const isEditing = editingMode !== undefined ? editingMode : Boolean(conv.editing_mode);
-  if (isEditing) {
+  if (composerMode !== 'edit' && isEditing) {
     let hasVideo = false;
     if (sourceVideo) {
       const v = db.prepare('SELECT id, kind, mime, detected_mime FROM project_assets WHERE id = ? AND user_id = ?').get(sourceVideo, req.user!.id) as any;
@@ -115,6 +159,9 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
   // Insert user message with format metadata
   const userMetadata = {
     attachments,
+    attachmentRoles,
+    selectionContext: selectionContext || null,
+    composerMode: composerMode || null,
     directionMode: directionMode || conv.direction_mode,
     animationStyle: effectiveStyle,
     visualMode: visualMode || conv.visual_mode,
@@ -147,7 +194,14 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
 
   // Generate assistant response
   const responderType = req.headers['x-assistant-responder'];
-  const responder = process.env.NODE_ENV !== 'production' && responderType === 'stub' ? new StubResponder() : getAssistantResponder();
+  const responder =
+    process.env.NODE_ENV !== 'production' && responderType === 'stub'
+      ? new StubResponder()
+      : composerMode === 'create'
+        ? new CreateModeResponder()
+        : composerMode === 'edit'
+          ? new EditModeResponder()
+          : getAssistantResponder();
   const responderResult = await responder.generateResponse(content, {
     userId: req.user!.id,
     projectId: conv.project_id,
@@ -158,6 +212,8 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
     directionMode: directionMode || conv.direction_mode,
     editingMode: isEditing,
     attachments,
+    attachmentRoles,
+    selectionContext,
   });
 
   const assistantMsgId = uid('msg');

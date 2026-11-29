@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertNoClientSecretExposure } from './supabase-auth.ts';
 
 const BaseProdEnvSchema = z.object({
   NODE_ENV: z.literal('production'),
@@ -90,6 +91,9 @@ export function validateProductionConfig(
     }
     if (env.RUNNER_SECRET) {
       errors.push('RUNNER_SECRET must NEVER be present in the API environment');
+    }
+    for (const secretErr of assertNoClientSecretExposure(env)) {
+      errors.push(secretErr);
     }
   }
 

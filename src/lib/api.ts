@@ -76,6 +76,7 @@ export type User = {
   plan: string;
   mfaEnabled: boolean;
   emailVerified: boolean;
+  authProvider?: 'local' | 'supabase';
   createdAt: string;
 };
 
@@ -273,12 +274,15 @@ export const workspaceApi = {
   sendMessage: (conversationId: string, data: {
     content: string;
     attachments?: string[];
+    attachmentRoles?: Record<string, string>;
+    selectionContext?: Record<string, unknown>;
     directionMode?: DirectionMode;
     animationStyle?: string;
     visualMode?: string;
     aspectRatio?: AspectRatio;
     editingMode?: boolean;
     sourceVideo?: string;
+    composerMode?: 'create' | 'edit';
   }) =>
     api.post<{ userMessage: MessageItem; assistantMessage: MessageItem }>(`/api/conversations/${conversationId}/messages`, data),
   setMessageFeedback: (messageId: string, feedback: 'up' | 'down' | null) =>
@@ -333,11 +337,16 @@ export const storageApi = {
     uploadUrl: string,
     chunk: Blob,
     onProgress?: (loaded: number, total: number) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    offsetBytes = 0,
   ) => {
     return new Promise<{ receivedBytes: number; expectedSize: number; complete: boolean }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('PUT', uploadUrl, true);
+      const targetUrl =
+        offsetBytes > 0
+          ? `${uploadUrl}${uploadUrl.includes('?') ? '&' : '?'}offset=${offsetBytes}`
+          : uploadUrl;
+      xhr.open('PUT', targetUrl, true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       if (signal) {
         signal.addEventListener('abort', () => {
@@ -545,5 +554,51 @@ export const adminApi = {
 export const publicStylesApi = {
   getPublishedStyles: () => api.get<{ styles: any[]; showBuiltinStyles?: boolean }>('/api/public/styles'),
 };
+
+export interface CreateModeCapabilities {
+  authorized: boolean;
+  internalOnly: boolean;
+  publicEnabled: boolean;
+  killSwitchActive: boolean;
+  reason: string;
+  userRole: string;
+  entitlementSource: string;
+  providers: {
+    openaiConfigured: boolean;
+    elevenlabsConfigured: boolean;
+    cloudRenderConfigured: boolean;
+    ffmpegAvailable: boolean;
+  };
+}
+
+export const createModeApi = {
+  getCapabilities: () => api.get<CreateModeCapabilities>('/api/create/capabilities'),
+  getContext: (projectId?: string | null) =>
+    api.get<{ context: any }>(`/api/create/context${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
+  getSession: (conversationId: string) =>
+    api.get<{ conversation: any; session: any; context: any }>(`/api/create/sessions/${encodeURIComponent(conversationId)}`),
+  switchMode: (conversationId: string, mode: 'create' | 'edit') =>
+    api.patch<{ mode: 'create' | 'edit'; conversationId: string; projectId: string; context: any }>(
+      `/api/create/sessions/${encodeURIComponent(conversationId)}/mode`,
+      { mode },
+    ),
+  orchestrate: (data: {
+    prompt: string;
+    conversationId?: string | null;
+    projectId?: string | null;
+    selectionContext?: Record<string, unknown>;
+    aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+  }) => api.post<any>('/api/create/orchestrate', data),
+  cancelRun: (runId: string) => api.post<{ ok: boolean; runId: string }>('/api/create/orchestrator/cancel', { runId }),
+  getAgents: () => api.get<{ registry: any[]; executions: any[] }>('/api/create/agents'),
+  listAdminUsers: () => api.get<{ users: any[]; settings: Record<string, string> }>('/api/create/admin/users'),
+  setUserEntitlement: (userId: string, enabled: boolean, note = '') =>
+    api.post<{ ok: boolean }>('/api/create/admin/entitlements', { userId, enabled, note }),
+  updateReleaseGate: (data: { killSwitch?: boolean; publicEnabled?: boolean; confirmReleaseApproval?: boolean }) =>
+    api.patch<{ ok: boolean }>('/api/create/admin/release-gate', data),
+};
+
+export * from './edit-mode-api';
+
 
 

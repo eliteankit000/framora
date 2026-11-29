@@ -11,6 +11,7 @@ interface MessageListProps {
   onRetry?: () => void;
   onTodoToggle?: (todoId: string) => void;
   onFeedback?: (messageId: string, feedback: 'up' | 'down' | null) => void;
+  onActionCompleted?: (title: string, detail: string, responseData?: any) => void;
 }
 
 export const MessageList: React.FC<MessageListProps> = ({
@@ -20,6 +21,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   onRetry,
   onTodoToggle,
   onFeedback,
+  onActionCompleted,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -75,6 +77,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 onRetry={onRetry}
                 onTodoToggle={onTodoToggle}
                 onFeedback={onFeedback}
+                onActionCompleted={onActionCompleted}
               />
             );
           })}

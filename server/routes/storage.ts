@@ -7,7 +7,7 @@ import { STORAGE_DIR, uid, withTransaction } from '../db.ts';
 import { requireAuth, requireVerifiedEmail } from '../lib/auth.ts';
 import { sniffMime } from '../lib/media.ts';
 import { scanBufferForMalware } from '../lib/malware-scanner.ts';
-import { cleanOrphanAssets, resolveContainedStoragePath } from '../lib/media-probe-worker.ts';
+import { cleanOrphanAssets, processNextMediaProbeJob, resolveContainedStoragePath } from '../lib/media-probe-worker.ts';
 import { getStorageProvider, type MultipartPartInput } from '../lib/storage/index.ts';
 import { sha256Hex } from '../lib/canonical-hash.ts';
 import {
@@ -577,11 +577,23 @@ storageRouter.post('/storage/confirm-upload/:ticketId', requireVerifiedEmail, re
 
 storageRouter.get('/storage/assets/:assetId', async (req, res) => {
   const userId = req.user!.id;
-  const asset = await withTransaction(
+  let asset = await withTransaction(
     { tenantId: userId, userId, roleContext: 'api', purpose: 'get_storage_asset' },
     (tx) => tx.get<Record<string, any>>(`SELECT * FROM project_assets WHERE id = ? AND user_id = ?`, [req.params.assetId, userId]),
   );
   if (!asset) return res.status(404).json({ error: 'Asset not found' });
+
+  // Outside production, single-process dev/test hosts advance queued media probe jobs when status is polled
+  if (process.env.NODE_ENV !== 'production' && asset.status === 'processing') {
+    let drained = 0;
+    while (drained < 5 && (await processNextMediaProbeJob('api-inline-probe').catch(() => false))) {
+      drained++;
+    }
+    asset = (await withTransaction(
+      { tenantId: userId, userId, roleContext: 'api', purpose: 'get_storage_asset_refetch' },
+      (tx) => tx.get<Record<string, any>>(`SELECT * FROM project_assets WHERE id = ? AND user_id = ?`, [req.params.assetId, userId]),
+    )) || asset;
+  }
 
   let meta: any = {};
   try {
@@ -625,9 +637,15 @@ storageRouter.post('/storage/upload', requireVerifiedEmail, requireUploadsEnable
     'text/plain', 'text/markdown',
   ]);
   const sniffed = sniffMime(req.file.buffer.subarray(0, 64));
-  const detected = sniffed || (ALLOWED_DIRECT_MIMES.has(req.file.mimetype) ? req.file.mimetype : null);
+  const isTextScript =
+    kind === 'script' &&
+    (req.file.mimetype === 'text/plain' || req.file.mimetype === 'text/markdown') &&
+    !req.file.buffer.subarray(0, 1024).includes(0);
+  const claimedBinaryMedia =
+    req.file.mimetype.startsWith('video/') || req.file.mimetype.startsWith('audio/') || req.file.mimetype.startsWith('image/');
+  const detected = sniffed || (isTextScript ? req.file.mimetype : null);
   if (!detected || !ALLOWED_DIRECT_MIMES.has(detected)) {
-    return res.status(400).json({ error: 'Unsupported or unrecognized file type' });
+    return res.status(claimedBinaryMedia ? 415 : 400).json({ error: 'Unsupported or unrecognized file signature' });
   }
 
   const scan = scanBufferForMalware(req.file.buffer, req.file.originalname || 'upload');

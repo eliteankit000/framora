@@ -10,6 +10,7 @@ import { sameOriginGuard } from './lib/origin-guard.ts';
 import { requestIdMiddleware } from './lib/request-id.ts';
 import { createApiRateLimiter, rateLimitMiddleware } from './lib/rate-limiter.ts';
 import { scrubSecrets } from './lib/security/log-scrubber.ts';
+import { getSupabasePublicConfig } from './lib/supabase-auth.ts';
 import { authRouter } from './routes/auth.ts';
 import { projectsRouter } from './routes/projects.ts';
 import { chatRouter } from './routes/chat.ts';
@@ -26,6 +27,8 @@ import { publicStylesRouter } from './routes/public-styles.ts';
 import { plansRouter } from './routes/plans.ts';
 import { billingRouter, razorpayWebhookHandler } from './routes/billing.ts';
 import { renderRouter } from './routes/render.ts';
+import { createModeRouter } from './routes/create-mode.ts';
+import { editModeRouter } from './routes/edit-mode.ts';
 import { CLOUD_RENDER_WORKER_CONFIGURED } from './lib/render-capability.ts';
 import { HAS_FFMPEG, FFMPEG } from './lib/media.ts';
 
@@ -47,10 +50,15 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   if (isProd) {
+    const supabaseCfg = getSupabasePublicConfig();
+    const connectOrigins = ["'self'"];
+    if (supabaseCfg.enabled && supabaseCfg.url) {
+      connectOrigins.push(new URL(supabaseCfg.url).origin);
+    }
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src ${connectOrigins.join(' ')}; font-src 'self' data:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'`,
     );
   }
   next();
@@ -85,6 +93,7 @@ app.all(['/api/auth/demo-admin-code', '/api/dev/reseed'], (_req, res) => res.sta
 
 app.use('/api/auth/signin', rateLimit('signin', 20, 5 * 60_000));
 app.use('/api/auth/signup', rateLimit('signup', 10, 60 * 60_000));
+app.use('/api/auth/supabase', rateLimit('supabaseauth', 30, 5 * 60_000));
 app.use('/api/auth/mfa', rateLimit('mfa', 15, 5 * 60_000));
 app.use('/api/auth/password-reset', rateLimit('pwreset', 10, 15 * 60_000));
 app.use('/api/auth/verify-email', rateLimit('verifyemail', 10, 15 * 60_000));
@@ -115,6 +124,8 @@ app.use('/api/admin', adminSkillsRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api', billingRouter);
 app.use('/api', renderRouter);
+app.use('/api', createModeRouter);
+app.use('/api', editModeRouter);
 
 app.use('/api', (req, res) =>
   res.status(404).json({ error: 'Endpoint not found', code: 'NOT_FOUND', requestId: req.requestId ?? 'unknown' }),

@@ -11,6 +11,8 @@ export interface ResponderContext {
   directionMode?: string;
   editingMode?: boolean;
   attachments?: string[];
+  attachmentRoles?: Record<string, string>;
+  selectionContext?: Record<string, unknown>;
 }
 
 export interface ResponderResult {
@@ -52,6 +54,8 @@ export interface ResponderResult {
     missingInformation?: string[];
     unsupportedRequests?: UnsupportedRequest[];
     analysis?: any;
+    executedResults?: Record<string, any>;
+    proposedActions?: any[];
   };
   metadata?: Record<string, unknown>;
 }

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { db, now, uid, logAudit } from '../db.ts';
 import {
@@ -9,12 +9,18 @@ import {
 } from '../lib/auth.ts';
 import { MountedSecretKeyProvider } from '../lib/security/key-provider.ts';
 import { MfaCryptoService, MfaCryptoError, type KeyUsageQuotaTracker } from '../lib/security/mfa-crypto.ts';
+import {
+  getSupabasePublicConfig,
+  verifySupabaseAccessToken,
+  verifySupabaseUserPassword,
+  SupabaseAuthError,
+} from '../lib/supabase-auth.ts';
 
 export const authRouter = Router();
 
 const emailSchema = z.string().trim().toLowerCase().email().max(200);
 const passwordSchema = z.string().min(10, 'Use at least 10 characters').max(200);
-const USER_PUBLIC_COLS = 'id, email, display_name, role, avatar_color, plan, mfa_enabled, email_verified, status, security_epoch, created_at';
+const USER_PUBLIC_COLS = 'id, email, display_name, role, avatar_color, plan, mfa_enabled, email_verified, auth_provider, status, security_epoch, created_at';
 
 const dbQuotaTracker: KeyUsageQuotaTracker = {
   async reserveEncryption(keyVersion: string, maxCount: number): Promise<number> {
@@ -49,48 +55,42 @@ function parseEnvelope(raw: unknown): unknown {
 
 function publicUser(u: any) {
   return {
-    id: u.id, email: u.email, displayName: u.display_name, role: u.role, avatarColor: u.avatar_color,
-    plan: u.plan, mfaEnabled: Boolean(u.mfa_enabled), emailVerified: Boolean(u.email_verified), createdAt: u.created_at,
+    id: u.id,
+    email: u.email,
+    displayName: u.display_name,
+    role: u.role,
+    avatarColor: u.avatar_color,
+    plan: u.plan,
+    mfaEnabled: Boolean(u.mfa_enabled),
+    emailVerified: Boolean(u.email_verified),
+    authProvider: u.auth_provider === 'supabase' ? 'supabase' : 'local',
+    createdAt: u.created_at,
   };
 }
 
-authRouter.post('/signup', (req, res) => {
-  const parsed = z.object({ email: emailSchema, password: passwordSchema, displayName: z.string().trim().min(2).max(60) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
-  const { email, password, displayName } = parsed.data;
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-  if (existing) {
-    return res.status(400).json({ error: 'Unable to complete registration. If you already have an account, sign in or reset your password.' });
+async function verifyUserReauthPassword(
+  user: { email: string; auth_provider?: string | null; password_hash: string } | undefined,
+  password: string,
+): Promise<boolean> {
+  if (!user) return false;
+  if (user.auth_provider === 'supabase') {
+    return verifySupabaseUserPassword(user.email, password);
   }
+  return verifyPassword(password, user.password_hash);
+}
 
-  const id = uid('usr');
-  db.prepare(
-    `INSERT INTO users (id,email,password_hash,display_name,role,avatar_color,email_verified,created_at)
-     VALUES (?,?,?,?,?,?,?,?)`,
-  ).run(id, email, hashPassword(password), displayName, 'user', '#D97757', 0, now());
-  logAudit(id, email, 'auth.signup', 'user', id);
-  const token = createSession(id, req, true, 1);
-  setSessionCookie(res, token);
-  const user = db.prepare(`SELECT ${USER_PUBLIC_COLS} FROM users WHERE id = ?`).get(id) as any;
-  return res.status(201).json({ user: publicUser(user) });
-});
+function fallbackDisplayName(email: string): string {
+  const localPart = email.split('@')[0]?.replace(/[^a-zA-Z0-9._-\s]/g, ' ').trim() || 'Creator';
+  const cleaned = localPart.slice(0, 60).trim();
+  return cleaned.length >= 2 ? cleaned : 'Creator';
+}
 
-authRouter.post('/signin', async (req, res) => {
-  const parsed = z.object({
-    email: emailSchema,
-    password: z.string().min(1).max(200),
-    mfaCode: z.string().trim().optional(),
-    recoveryCode: z.string().trim().optional(),
-  }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password' });
-  const { email, password, mfaCode, recoveryCode } = parsed.data;
-  const user = db.prepare(`SELECT ${USER_PUBLIC_COLS}, password_hash FROM users WHERE email = ?`).get(email) as any;
-
-  // Constant-ish response: never reveal whether the account exists.
-  if (!user || !verifyPassword(password, user.password_hash)) {
-    logAudit(user?.id ?? null, email, 'auth.signin_failed');
-    return res.status(401).json({ error: 'Invalid email or password' });
-  }
+async function issueAuthenticatedSessionForUser(
+  user: any,
+  req: Request,
+  res: Response,
+  opts: { email: string; mfaCode?: string; recoveryCode?: string; statusCode?: number; auditExtra?: Record<string, unknown> },
+) {
   if (user.status !== 'active') return res.status(403).json({ error: 'This account is suspended' });
 
   if (user.role === 'admin' && !user.mfa_enabled) {
@@ -104,13 +104,13 @@ authRouter.post('/signin', async (req, res) => {
   let sessionToken = '';
 
   if (user.mfa_enabled) {
-    if (mfaCode && /^\d{6}$/.test(mfaCode)) {
+    if (opts.mfaCode && /^\d{6}$/.test(opts.mfaCode)) {
       const cred = db.prepare(
         `SELECT id, encrypted_secret FROM mfa_credentials WHERE user_id = ? AND state = 'active'`,
       ).get(user.id) as { id: string; encrypted_secret: unknown } | undefined;
 
       if (!cred) {
-        logAudit(user.id, email, 'auth.mfa_failed', 'user', user.id, { reason: 'no_active_credential' });
+        logAudit(user.id, opts.email, 'auth.mfa_failed', 'user', user.id, { reason: 'no_active_credential' });
         return res.status(401).json({ error: 'That code is not valid. Codes rotate every 30 seconds.', mfaRequired: true });
       }
 
@@ -118,15 +118,15 @@ authRouter.post('/signin', async (req, res) => {
       try {
         secret = await getMfaCrypto().decrypt(user.id, parseEnvelope(cred.encrypted_secret));
       } catch (err) {
-        logAudit(user.id, email, 'auth.mfa_decrypt_failed', 'user', user.id, {
+        logAudit(user.id, opts.email, 'auth.mfa_decrypt_failed', 'user', user.id, {
           errorType: err instanceof MfaCryptoError ? 'MfaCryptoError' : 'Unknown',
         });
         return res.status(401).json({ error: 'That code is not valid. Codes rotate every 30 seconds.', mfaRequired: true });
       }
 
-      const matchedStep = verifyTotpWithStep(secret, mfaCode);
+      const matchedStep = verifyTotpWithStep(secret, opts.mfaCode);
       if (matchedStep === null) {
-        logAudit(user.id, email, 'auth.mfa_failed');
+        logAudit(user.id, opts.email, 'auth.mfa_failed');
         return res.status(401).json({ error: 'That code is not valid. Codes rotate every 30 seconds.', mfaRequired: true });
       }
 
@@ -152,18 +152,18 @@ authRouter.post('/signin', async (req, res) => {
 
           db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now(), user.id);
           const tok = createSession(user.id, req, true, freshUser.security_epoch);
-          logAudit(user.id, email, 'auth.signin', 'user', user.id, { mfaMethod: 'totp' });
+          logAudit(user.id, opts.email, 'auth.signin', 'user', user.id, { mfaMethod: 'totp', ...opts.auditExtra });
           return tok;
         })();
       } catch (err: any) {
         if (err?.message === 'TOTP_REPLAY_OR_CONFLICT') {
-          logAudit(user.id, email, 'auth.mfa_replay_blocked', 'user', user.id);
+          logAudit(user.id, opts.email, 'auth.mfa_replay_blocked', 'user', user.id);
           return res.status(401).json({ error: 'That code has already been used. Wait for the next code.', mfaRequired: true });
         }
         return res.status(401).json({ error: 'Authentication failed', mfaRequired: true });
       }
-    } else if (recoveryCode && recoveryCode.length >= 8 && recoveryCode.length <= 64) {
-      const codeHash = hashRecoveryCode(recoveryCode);
+    } else if (opts.recoveryCode && opts.recoveryCode.length >= 8 && opts.recoveryCode.length <= 64) {
+      const codeHash = hashRecoveryCode(opts.recoveryCode);
       try {
         sessionToken = db.transaction(() => {
           const freshUser = db.prepare(
@@ -185,12 +185,12 @@ authRouter.post('/signin', async (req, res) => {
 
           db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now(), user.id);
           const tok = createSession(user.id, req, true, freshUser.security_epoch);
-          logAudit(user.id, email, 'auth.mfa_recovery_code_used', 'user', user.id);
-          logAudit(user.id, email, 'auth.signin', 'user', user.id, { mfaMethod: 'recovery_code' });
+          logAudit(user.id, opts.email, 'auth.mfa_recovery_code_used', 'user', user.id);
+          logAudit(user.id, opts.email, 'auth.signin', 'user', user.id, { mfaMethod: 'recovery_code', ...opts.auditExtra });
           return tok;
         })();
       } catch {
-        logAudit(user.id, email, 'auth.mfa_recovery_failed', 'user', user.id);
+        logAudit(user.id, opts.email, 'auth.mfa_recovery_failed', 'user', user.id);
         return res.status(401).json({ error: 'Invalid recovery code', mfaRequired: true });
       }
     } else {
@@ -199,11 +199,247 @@ authRouter.post('/signin', async (req, res) => {
   } else {
     db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now(), user.id);
     sessionToken = createSession(user.id, req, true, user.security_epoch ?? 1);
-    logAudit(user.id, email, 'auth.signin', 'user', user.id);
+    logAudit(user.id, opts.email, 'auth.signin', 'user', user.id, opts.auditExtra);
   }
 
   setSessionCookie(res, sessionToken);
-  return res.json({ user: publicUser(user) });
+  return res.status(opts.statusCode ?? 200).json({ user: publicUser(user) });
+}
+
+authRouter.get('/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const cfg = getSupabasePublicConfig();
+  return res.json({
+    supabase: {
+      enabled: cfg.enabled,
+      url: cfg.url,
+      anonKey: cfg.anonKey,
+    },
+    requireEmailVerificationOnSignup: process.env.REQUIRE_EMAIL_VERIFICATION_ON_SIGNUP === 'true',
+  });
+});
+
+authRouter.post('/signup', (req, res) => {
+  const parsed = z.object({ email: emailSchema, password: passwordSchema, displayName: z.string().trim().min(2).max(60) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+  const { email, password, displayName } = parsed.data;
+  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+  if (existing) {
+    return res.status(400).json({ error: 'Unable to complete registration. If you already have an account, sign in or reset your password.' });
+  }
+
+  const id = uid('usr');
+  const ts = now();
+  const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION_ON_SIGNUP === 'true';
+
+  db.prepare(
+    `INSERT INTO users (id,email,password_hash,display_name,role,avatar_color,email_verified,auth_provider,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  ).run(id, email, hashPassword(password), displayName, 'user', '#6244C5', 0, 'local', ts, ts);
+  logAudit(id, email, requireVerification ? 'auth.signup_pending_verification' : 'auth.signup', 'user', id);
+
+  const user = db.prepare(`SELECT ${USER_PUBLIC_COLS} FROM users WHERE id = ?`).get(id) as any;
+
+  if (requireVerification) {
+    if (process.env.EMAIL_PROVIDER) {
+      const rawToken = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = hashPurposeToken('email_verify', rawToken);
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+      db.prepare(
+        `INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at, created_at)
+         VALUES (?, ?, 'email_verify', ?, ?, ?)`,
+      ).run(uid('tok'), id, tokenHash, expiresAt, ts);
+    }
+    return res.status(201).json({ user: publicUser(user), emailVerificationRequired: true });
+  }
+
+  const token = createSession(id, req, true, 1);
+  setSessionCookie(res, token);
+  return res.status(201).json({ user: publicUser(user) });
+});
+
+authRouter.post('/signin', async (req, res) => {
+  const parsed = z.object({
+    email: emailSchema,
+    password: z.string().min(1).max(200),
+    mfaCode: z.string().trim().optional(),
+    recoveryCode: z.string().trim().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password' });
+  const { email, password, mfaCode, recoveryCode } = parsed.data;
+  const user = db.prepare(`SELECT ${USER_PUBLIC_COLS}, password_hash FROM users WHERE LOWER(email) = ?`).get(email) as any;
+
+  // Constant-ish response: never reveal whether the account exists.
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    logAudit(user?.id ?? null, email, 'auth.signin_failed');
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+
+  return issueAuthenticatedSessionForUser(user, req, res, { email, mfaCode, recoveryCode });
+});
+
+authRouter.post('/supabase/exchange', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = z.object({
+    accessToken: z.string().min(20).max(8192),
+    displayName: z.string().trim().min(2).max(60).optional(),
+    flow: z.enum(['signup', 'signin', 'verify']).optional(),
+    mfaCode: z.string().trim().optional(),
+    recoveryCode: z.string().trim().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Valid Supabase access token is required' });
+  }
+
+  let identity;
+  try {
+    identity = await verifySupabaseAccessToken(parsed.data.accessToken);
+  } catch (err: any) {
+    if (err instanceof SupabaseAuthError) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    return res.status(401).json({ error: 'Invalid or expired authentication session' });
+  }
+
+  let isNewUser = false;
+  let justVerifiedEmail = false;
+  let userRow: any;
+  const ts = now();
+
+  try {
+    userRow = db.transaction(() => {
+      let existing = db.prepare(`SELECT ${USER_PUBLIC_COLS}, supabase_uid FROM users WHERE supabase_uid = ?`).get(identity.sub) as any;
+
+      if (existing) {
+        if (identity.emailConfirmed && existing.email !== identity.email) {
+          const emailOwner = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?').get(identity.email, existing.id);
+          if (!emailOwner) {
+            db.prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?').run(identity.email, ts, existing.id);
+          }
+        }
+        if (identity.emailConfirmed && !existing.email_verified) {
+          db.prepare('UPDATE users SET email_verified = TRUE, updated_at = ? WHERE id = ?').run(ts, existing.id);
+          justVerifiedEmail = true;
+        }
+        return db.prepare(`SELECT ${USER_PUBLIC_COLS} FROM users WHERE id = ?`).get(existing.id) as any;
+      }
+
+      const byEmail = db.prepare(`SELECT ${USER_PUBLIC_COLS}, supabase_uid FROM users WHERE LOWER(email) = ?`).get(identity.email) as any;
+      if (byEmail) {
+        if (byEmail.supabase_uid && byEmail.supabase_uid !== identity.sub) {
+          throw new SupabaseAuthError('Account identity conflict. Contact support.', 409, 'IDENTITY_CONFLICT');
+        }
+        // Prevent pre-hijacking: never link a verified local account with an unconfirmed Supabase identity.
+        if (!identity.emailConfirmed) {
+          throw new SupabaseAuthError(
+            'Verify your email address before signing in.',
+            403,
+            'EMAIL_VERIFICATION_REQUIRED',
+          );
+        }
+        const wasVerified = Boolean(byEmail.email_verified);
+        db.prepare(
+          `UPDATE users
+           SET supabase_uid = ?, auth_provider = 'supabase', email_verified = TRUE, updated_at = ?
+           WHERE id = ?`,
+        ).run(identity.sub, ts, byEmail.id);
+        justVerifiedEmail = !wasVerified;
+        return db.prepare(`SELECT ${USER_PUBLIC_COLS} FROM users WHERE id = ?`).get(byEmail.id) as any;
+      }
+
+      isNewUser = true;
+      const id = uid('usr');
+      const displayName = parsed.data.displayName || identity.displayName || fallbackDisplayName(identity.email);
+      const unusableLocalHash = hashPassword(`supabase-managed:${crypto.randomBytes(32).toString('hex')}`);
+      db.prepare(
+        `INSERT INTO users (id, email, password_hash, display_name, role, avatar_color, email_verified, supabase_uid, auth_provider, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'user', '#6244C5', ?, ?, 'supabase', ?, ?)`,
+      ).run(id, identity.email, unusableLocalHash, displayName, identity.emailConfirmed ? 1 : 0, identity.sub, ts, ts);
+
+      logAudit(
+        id,
+        identity.email,
+        identity.emailConfirmed ? 'auth.signup' : 'auth.signup_pending_verification',
+        'user',
+        id,
+        { provider: identity.provider ?? 'supabase' },
+      );
+      return db.prepare(`SELECT ${USER_PUBLIC_COLS} FROM users WHERE id = ?`).get(id) as any;
+    })();
+  } catch (err: any) {
+    if (err instanceof SupabaseAuthError) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        ...(err.code === 'EMAIL_VERIFICATION_REQUIRED' ? { emailVerificationRequired: true, email: identity.email } : {}),
+      });
+    }
+    throw err;
+  }
+
+  if (justVerifiedEmail || (parsed.data.flow === 'verify' && identity.emailConfirmed)) {
+    logAudit(userRow.id, userRow.email, 'auth.email_verified', 'user', userRow.id, { provider: 'supabase' });
+  }
+
+  if (!identity.emailConfirmed && process.env.ALLOW_UNCONFIRMED_SUPABASE_SESSION !== 'true') {
+    return res.status(403).json({
+      error: 'Verify your email address before accessing your workspace.',
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      emailVerificationRequired: true,
+      email: userRow.email,
+    });
+  }
+
+  return issueAuthenticatedSessionForUser(userRow, req, res, {
+    email: userRow.email,
+    mfaCode: parsed.data.mfaCode,
+    recoveryCode: parsed.data.recoveryCode,
+    statusCode: isNewUser ? 201 : 200,
+    auditExtra: { provider: identity.provider ?? 'supabase' },
+  });
+});
+
+authRouter.post('/supabase/password-updated', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = z.object({
+    accessToken: z.string().min(20).max(8192),
+    keepCurrentSession: z.boolean().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Valid Supabase access token is required' });
+
+  let identity;
+  try {
+    identity = await verifySupabaseAccessToken(parsed.data.accessToken);
+  } catch (err: any) {
+    if (err instanceof SupabaseAuthError) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    return res.status(401).json({ error: 'Invalid or expired authentication session' });
+  }
+
+  const user = identity.emailConfirmed
+    ? (db.prepare(`SELECT id, email FROM users WHERE supabase_uid = ? OR LOWER(email) = ?`).get(identity.sub, identity.email) as { id: string; email: string } | undefined)
+    : (db.prepare(`SELECT id, email FROM users WHERE supabase_uid = ?`).get(identity.sub) as { id: string; email: string } | undefined);
+
+  const canKeepCurrent = Boolean(parsed.data.keepCurrentSession && req.user && req.sessionId && user && req.user.id === user.id);
+
+  if (user) {
+    const ts = now();
+    db.transaction(() => {
+      const updatedUser = db.prepare(
+        'UPDATE users SET security_epoch = security_epoch + 1, updated_at = ? WHERE id = ? RETURNING security_epoch',
+      ).get(ts, user.id) as { security_epoch: number };
+      if (canKeepCurrent && req.sessionId) {
+        db.prepare('UPDATE sessions SET security_epoch = ? WHERE id = ?').run(updatedUser.security_epoch, req.sessionId);
+        db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL').run(ts, user.id, req.sessionId);
+      } else {
+        db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(ts, user.id);
+      }
+      logAudit(user.id, user.email, canKeepCurrent ? 'auth.password_changed' : 'auth.password_reset_completed', 'user', user.id, { provider: 'supabase' });
+    })();
+  }
+  if (!canKeepCurrent) clearSessionCookie(res);
+  return res.json({ ok: true });
 });
 
 authRouter.post('/signout', (req, res) => {
@@ -255,7 +491,7 @@ authRouter.post('/mfa/enroll', requireAuth, async (req, res) => {
   }
 
   const user = db.prepare(`SELECT ${USER_PUBLIC_COLS}, password_hash FROM users WHERE id = ?`).get(req.user!.id) as any;
-  if (!user || !verifyPassword(parsed.data.currentPassword, user.password_hash)) {
+  if (!(await verifyUserReauthPassword(user, parsed.data.currentPassword))) {
     logAudit(req.user!.id, req.user!.email, 'auth.mfa_enroll_reauth_failed', 'user', req.user!.id);
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
@@ -412,7 +648,7 @@ authRouter.post('/mfa/disable', requireAuth, async (req, res) => {
   }
 
   const user = db.prepare(`SELECT ${USER_PUBLIC_COLS}, password_hash FROM users WHERE id = ?`).get(req.user!.id) as any;
-  if (!user || !verifyPassword(parsed.data.currentPassword, user.password_hash)) {
+  if (!(await verifyUserReauthPassword(user, parsed.data.currentPassword))) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
   if (!user.mfa_enabled) {
@@ -496,10 +732,14 @@ authRouter.patch('/profile', requireAuth, (req, res) => {
   return res.json({ user: publicUser(user) });
 });
 
-authRouter.post('/password', requireAuth, (req, res) => {
+authRouter.post('/password', requireAuth, async (req, res) => {
   const parsed = z.object({ currentPassword: z.string().min(1), newPassword: passwordSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password' });
   const user = db.prepare(`SELECT ${USER_PUBLIC_COLS}, password_hash FROM users WHERE id = ?`).get(req.user!.id) as any;
+  if (!user) return res.status(401).json({ error: 'Not authenticated' });
+  if (user.auth_provider === 'supabase') {
+    return res.status(400).json({ error: 'Password changes for Supabase-authenticated accounts must be submitted via Supabase Auth.' });
+  }
   if (!verifyPassword(parsed.data.currentPassword, user.password_hash)) return res.status(401).json({ error: 'Current password is incorrect' });
 
   db.transaction(() => {

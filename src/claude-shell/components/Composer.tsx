@@ -34,17 +34,37 @@ import {
   AspectRatio,
   AnimationStylePreset,
   StyleCategory,
+  ComposerMode,
+  ComposerModeAccessState,
+  ApiComposerWorkspaceMode,
+  EditAssetRole,
+  fromApiComposerMode,
+  toApiComposerMode,
 } from '../types';
 import { ANIMATION_STYLES, STYLE_CATEGORIES } from '../animationStyles';
 import { SlashMenu, SLASH_COMMANDS, MENTION_FILES } from './SlashMenu';
 import { ComposerPortal } from './ComposerPortal';
-import { publicStylesApi, storageApi, workspaceApi } from '../../lib/api';
+import { ComposerModeSelector } from './ComposerModeSelector';
+import { EditMediaUploadPanel, type EditUploadCategoryOption } from './EditMediaUploadPanel';
+import { editStudioApi, publicStylesApi, storageApi, workspaceApi } from '../../lib/api';
+
+export type ComposerWorkspaceMode = ApiComposerWorkspaceMode;
 
 interface ComposerProps {
   conversationId?: string;
   projectId?: string;
   initialStyleId?: string | null;
   initialAspectRatio?: AspectRatio;
+  composerMode?: ComposerWorkspaceMode;
+  onChangeComposerMode?: (mode: ComposerWorkspaceMode) => void;
+  createModeAuthorized?: boolean;
+  editModeAuthorized?: boolean;
+  createModeAccess?: ComposerModeAccessState;
+  editModeAccess?: ComposerModeAccessState;
+  composerModesLoading?: boolean;
+  onOpenCreateStudio?: () => void;
+  onOpenEditStudio?: () => void;
+  editSelectionLabel?: string | null;
   onSendMessage: (
     text: string,
     attachments: Attachment[],
@@ -54,6 +74,8 @@ interface ComposerProps {
       visualMode?: string;
       editingMode?: boolean;
       sourceVideo?: Attachment;
+      composerMode?: ComposerWorkspaceMode;
+      attachmentRoles?: Record<string, EditAssetRole>;
     }
   ) => void;
   onStopStreaming?: () => void;
@@ -74,6 +96,7 @@ const UPLOAD_LIMITS: Record<string, number> = {
   broll: 150 * 1024 * 1024, // 150MB
   reference_video: 150 * 1024 * 1024, // 150MB
   reference_image: 25 * 1024 * 1024, // 25MB
+  other: 50 * 1024 * 1024, // 50MB
 };
 
 const AUTO_STYLE: AnimationStylePreset = {
@@ -112,6 +135,16 @@ export const Composer: React.FC<ComposerProps> = ({
   projectId,
   initialStyleId,
   initialAspectRatio,
+  composerMode = 'create',
+  onChangeComposerMode,
+  createModeAuthorized = false,
+  editModeAuthorized = false,
+  createModeAccess,
+  editModeAccess,
+  composerModesLoading = false,
+  onOpenCreateStudio,
+  onOpenEditStudio,
+  editSelectionLabel = null,
   onSendMessage,
   onStopStreaming,
   isStreaming = false,
@@ -172,9 +205,43 @@ export const Composer: React.FC<ComposerProps> = ({
   // Editing mode toggle
   const [editingMode, setEditingMode] = useState<boolean>(isEditingMode);
 
-  // Floating menus state
+  // Floating menus & inline Edit upload drawer state
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [editUploadPanelOpen, setEditUploadPanelOpen] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+
+  // Strictly two operating modes ('create' | 'edit') with synchronous ref-backed submit guarantee
+  const resolvedCreateAccess: ComposerModeAccessState = createModeAccess ?? {
+    authorized: Boolean(createModeAuthorized),
+  };
+  const resolvedEditAccess: ComposerModeAccessState = editModeAccess ?? {
+    authorized: Boolean(editModeAuthorized),
+  };
+  const rawUiMode = fromApiComposerMode(composerMode);
+  const activeUiMode: ComposerMode =
+    rawUiMode === 'edit' && resolvedEditAccess.authorized
+      ? 'edit'
+      : resolvedCreateAccess.authorized
+        ? 'create'
+        : resolvedEditAccess.authorized
+          ? 'edit'
+          : rawUiMode;
+  const composerModeRef = useRef<ComposerMode>(activeUiMode);
+
+  useEffect(() => {
+    composerModeRef.current = activeUiMode;
+  }, [activeUiMode]);
+
+  const handleSelectWorkspaceMode = useCallback(
+    (nextMode: ComposerMode) => {
+      if (nextMode === 'create' && !resolvedCreateAccess.authorized) return;
+      if (nextMode === 'edit' && !resolvedEditAccess.authorized) return;
+      composerModeRef.current = nextMode;
+      onChangeComposerMode?.(toApiComposerMode(nextMode));
+    },
+    [onChangeComposerMode, resolvedCreateAccess.authorized, resolvedEditAccess.authorized],
+  );
 
   // Slash / Mention menu state
   const [slashMenuMode, setSlashMenuMode] = useState<'slash' | 'mention' | null>(null);
@@ -506,72 +573,85 @@ export const Composer: React.FC<ComposerProps> = ({
     }
   };
 
-  // Multi-kind file upload execution
-  const detectKind = (f: File): 'script' | 'voiceover' | 'broll' | 'reference_image' => {
+  // Multi-kind file upload & Edit category mapping
+  const detectKind = (f: File): 'script' | 'voiceover' | 'broll' | 'reference_image' | 'other' => {
     const name = f.name.toLowerCase();
     const type = f.type.toLowerCase();
     if (name.endsWith('.txt') || name.endsWith('.md') || type === 'text/plain' || type === 'text/markdown') {
       return 'script';
     }
+    if (name.endsWith('.srt') || name.endsWith('.vtt') || name.endsWith('.svg')) {
+      return 'other';
+    }
     if (type.startsWith('audio/') || name.match(/\.(mp3|wav|aac|m4a|flac|ogg)$/)) {
       return 'voiceover';
     }
-    if (type.startsWith('video/') || name.match(/\.(mp4|mov|webm)$/)) {
+    if (type.startsWith('video/') || name.match(/\.(mp4|mov|webm|mkv)$/)) {
       return 'broll';
     }
-    return 'reference_image';
+    if (type.startsWith('image/') || name.match(/\.(jpg|jpeg|png|webp)$/)) {
+      return 'reference_image';
+    }
+    return 'other';
   };
 
-  const startUpload = async (
+  const defaultEditRoleForKind = (
+    kind: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other',
+  ): EditAssetRole => {
+    if (kind === 'reference_video') return 'reference_video';
+    if (kind === 'reference_image') return 'image_graphic';
+    if (kind === 'voiceover') return 'voiceover';
+    if (kind === 'broll') return 'raw_footage';
+    return 'other';
+  };
+
+  const formatFileSize = (bytes: number): string =>
+    bytes >= 1024 * 1024
+      ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+  const uploadChunksAndFinalize = async (
+    tempId: string,
     file: File,
-    kind: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other'
+    kind: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other',
+    editRole: EditAssetRole,
+    abortCtrl: AbortController,
+    resumeSession?: { ticketId: string; uploadUrl: string; confirmUrl: string; startOffset: number },
   ) => {
-    const tempId = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const abortCtrl = new AbortController();
-
-    let attType: Attachment['type'] = 'file';
-    if (kind === 'script') attType = 'script';
-    else if (kind === 'voiceover') attType = 'audio';
-    else if (kind === 'broll' || kind === 'reference_video') attType = 'video';
-    else if (kind === 'reference_image') attType = 'image';
-
-    const newAttachment: Attachment = {
-      id: tempId,
-      name: file.name,
-      size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
-      type: attType,
-      kind,
-      rawFile: file,
-      status: 'uploading',
-      progress: 0,
-      abortController: abortCtrl,
-    };
-
-    setAttachments((prev) => [...prev, newAttachment]);
-
     try {
-      // 1. Request upload intent
-      const intentRes = await storageApi.createUploadIntent({
-        filename: file.name,
-        size: file.size,
-        mimeType: file.type || 'application/octet-stream',
-        kind,
-        conversationId,
-        projectId,
-      });
+      let ticketId = resumeSession?.ticketId;
+      let uploadUrl = resumeSession?.uploadUrl;
+      let confirmUrl = resumeSession?.confirmUrl;
+      let chunkSize = 5 * 1024 * 1024;
+      let uploadedBytes = resumeSession?.startOffset ?? 0;
 
-      const { uploadUrl, confirmUrl, chunkSize = 5 * 1024 * 1024 } = intentRes;
+      if (!ticketId || !uploadUrl || !confirmUrl) {
+        const intentRes = await storageApi.createUploadIntent({
+          filename: file.name,
+          size: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          kind,
+          conversationId,
+          projectId,
+        });
+        ticketId = intentRes.ticketId;
+        uploadUrl = intentRes.uploadUrl;
+        confirmUrl = intentRes.confirmUrl;
+        chunkSize = intentRes.chunkSize || chunkSize;
+        uploadedBytes = 0;
 
-      // 2. Upload chunks sequentially
-      const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
-      let uploadedBytes = 0;
+        setAttachments((prev) =>
+          prev.map((a) =>
+            a.id === tempId ? { ...a, ticketId, uploadUrl, confirmUrl } : a
+          )
+        );
+      }
 
-      for (let i = 0; i < totalChunks; i++) {
+      while (uploadedBytes < file.size) {
         if (abortCtrl.signal.aborted) {
           throw new DOMException('Upload aborted', 'AbortError');
         }
-
-        const start = i * chunkSize;
+        const start = uploadedBytes;
         const end = Math.min(start + chunkSize, file.size);
         const chunkBlob = file.slice(start, end);
 
@@ -579,25 +659,34 @@ export const Composer: React.FC<ComposerProps> = ({
           uploadUrl,
           chunkBlob,
           (loadedInChunk) => {
-            const currentTotal = uploadedBytes + loadedInChunk;
+            const currentTotal = start + loadedInChunk;
             const pct = Math.min(99, Math.round((currentTotal / file.size) * 100));
             setAttachments((prev) =>
               prev.map((a) => (a.id === tempId ? { ...a, progress: pct } : a))
             );
           },
-          abortCtrl.signal
+          abortCtrl.signal,
+          start,
         );
 
-        uploadedBytes += end - start;
+        uploadedBytes = end;
         const pct = Math.min(99, Math.round((uploadedBytes / file.size) * 100));
         setAttachments((prev) =>
           prev.map((a) => (a.id === tempId ? { ...a, progress: pct } : a))
         );
       }
 
-      // 3. Confirm upload
       const confirmRes = await storageApi.confirmUpload(confirmUrl);
       const asset = confirmRes.asset;
+
+      // Sync Edit Mode intake cleanly in backend when uploading inside an authorized Edit project
+      if (composerModeRef.current === 'edit' && resolvedEditAccess.authorized && projectId) {
+        editStudioApi.registerMedia(projectId, {
+          assetId: asset.id,
+          mediaRole: editRole,
+          rightsConfirmed: true,
+        }).catch(() => {});
+      }
 
       if (asset.status === 'processing') {
         setAttachments((prev) =>
@@ -609,13 +698,13 @@ export const Composer: React.FC<ComposerProps> = ({
                   status: 'processing',
                   progress: 100,
                   url: asset.downloadUrl,
+                  mime: asset.mime,
                   scriptText: asset.scriptText,
                 }
               : a
           )
         );
 
-        // Poll asset probe status until worker completes
         const pollInterval = setInterval(async () => {
           try {
             const probeRes = await storageApi.getAssetStatus(asset.id);
@@ -629,6 +718,9 @@ export const Composer: React.FC<ComposerProps> = ({
                         ...a,
                         status: 'ready',
                         duration: probed.duration ? formatDuration(probed.duration) : undefined,
+                        width: probed.width,
+                        height: probed.height,
+                        mime: probed.mime,
                         error: undefined,
                       }
                     : a
@@ -662,6 +754,9 @@ export const Composer: React.FC<ComposerProps> = ({
                   status: 'ready',
                   progress: 100,
                   duration: asset.duration ? formatDuration(asset.duration) : undefined,
+                  width: asset.width,
+                  height: asset.height,
+                  mime: asset.mime,
                   url: asset.downloadUrl,
                   scriptText: asset.scriptText,
                 }
@@ -688,21 +783,67 @@ export const Composer: React.FC<ComposerProps> = ({
     }
   };
 
+  const startUpload = async (
+    file: File,
+    kind: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other',
+    explicitEditRole?: EditAssetRole,
+    replaceAttachmentId?: string,
+  ) => {
+    const tempId = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const abortCtrl = new AbortController();
+    const editRole = explicitEditRole || defaultEditRoleForKind(kind);
+
+    let attType: Attachment['type'] = 'file';
+    if (kind === 'script') attType = 'script';
+    else if (kind === 'voiceover') attType = 'audio';
+    else if (kind === 'broll' || kind === 'reference_video') attType = 'video';
+    else if (kind === 'reference_image') attType = 'image';
+
+    const newAttachment: Attachment = {
+      id: tempId,
+      name: file.name,
+      size: formatFileSize(file.size),
+      type: attType,
+      kind,
+      editRole,
+      rawFile: file,
+      mime: file.type || undefined,
+      status: 'uploading',
+      progress: 0,
+      abortController: abortCtrl,
+    };
+
+    if (replaceAttachmentId) {
+      setAttachments((prev) => {
+        const old = prev.find((a) => a.id === replaceAttachmentId);
+        old?.abortController?.abort();
+        const exists = prev.some((a) => a.id === replaceAttachmentId);
+        return exists ? prev.map((a) => (a.id === replaceAttachmentId ? newAttachment : a)) : [...prev, newAttachment];
+      });
+    } else {
+      setAttachments((prev) => [...prev, newAttachment]);
+    }
+
+    await uploadChunksAndFinalize(tempId, file, kind, editRole, abortCtrl);
+  };
+
   const handleFilesSelected = (
     files: FileList | File[],
-    explicitKind?: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other'
+    explicitKind?: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other',
+    explicitEditRole?: EditAssetRole,
+    replaceAttachmentId?: string,
   ) => {
     const fileArr = Array.from(files);
     if (fileArr.length === 0) return;
 
-    if (attachments.length + fileArr.length > 10) {
+    if (!replaceAttachmentId && attachments.length + fileArr.length > 10) {
       alert('Maximum 10 attachments allowed.');
       return;
     }
 
     let currentTotalSize = 0;
     for (const a of attachments) {
-      if (a.rawFile) currentTotalSize += a.rawFile.size;
+      if (a.rawFile && a.id !== replaceAttachmentId) currentTotalSize += a.rawFile.size;
     }
 
     for (const f of fileArr) {
@@ -722,14 +863,96 @@ export const Composer: React.FC<ComposerProps> = ({
       }
 
       currentTotalSize += f.size;
-      startUpload(f, kind);
+      startUpload(f, kind, explicitEditRole, replaceAttachmentId);
+      if (replaceAttachmentId) break;
     }
   };
 
-  const handleRetryUpload = (att: Attachment) => {
+  const handleEditMediaUpload = (
+    files: FileList,
+    options: { categoryId: EditUploadCategoryOption['id']; defaultRole: EditAssetRole; replaceAttachmentId?: string },
+  ) => {
+    const fileArr = Array.from(files);
+    for (const f of fileArr) {
+      const guessed = detectKind(f);
+      let kind: 'script' | 'voiceover' | 'broll' | 'reference_video' | 'reference_image' | 'other' = guessed;
+      let role: EditAssetRole = options.defaultRole;
+
+      if (options.categoryId === 'primary_footage' || options.categoryId === 'b_roll') {
+        if (guessed !== 'broll' && f.type && !f.type.startsWith('video/')) {
+          kind = guessed;
+          role = defaultEditRoleForKind(guessed);
+        } else {
+          kind = 'broll';
+        }
+      } else if (options.categoryId === 'reference_materials') {
+        if (guessed === 'reference_image' || f.type.startsWith('image/')) {
+          kind = 'reference_image';
+          role = 'reference_image';
+        } else {
+          kind = 'reference_video';
+          role = 'reference_video';
+        }
+      } else if (options.categoryId === 'audio') {
+        kind = 'voiceover';
+      } else if (options.categoryId === 'other_media') {
+        if (guessed === 'reference_image') {
+          kind = 'reference_image';
+          role = 'image_graphic';
+        } else {
+          kind = guessed === 'script' ? 'script' : 'other';
+          role = 'other';
+        }
+      }
+
+      handleFilesSelected([f], kind, role, options.replaceAttachmentId);
+      if (options.replaceAttachmentId) break;
+    }
+  };
+
+  const handleEditRoleChange = (id: string, nextRole: EditAssetRole) => {
+    setAttachments((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, editRole: nextRole } : a))
+    );
+    const target = attachments.find((a) => a.id === id);
+    if (target && !id.startsWith('up-') && resolvedEditAccess.authorized && projectId) {
+      editStudioApi.registerMedia(projectId, {
+        assetId: id,
+        mediaRole: nextRole,
+        rightsConfirmed: true,
+      }).catch(() => {});
+    }
+  };
+
+  const handleRetryUpload = async (att: Attachment) => {
     if (!att.rawFile || !att.kind) return;
+    const role = att.editRole || defaultEditRoleForKind(att.kind);
+
+    if (att.ticketId && att.uploadUrl && att.confirmUrl) {
+      try {
+        const statusRes = await storageApi.getUploadStatus(att.ticketId);
+        if (!statusRes.complete && statusRes.receivedBytes < att.rawFile.size) {
+          const abortCtrl = new AbortController();
+          setAttachments((prev) =>
+            prev.map((a) =>
+              a.id === att.id ? { ...a, status: 'uploading', error: undefined, abortController: abortCtrl } : a
+            )
+          );
+          await uploadChunksAndFinalize(att.id, att.rawFile, att.kind, role, abortCtrl, {
+            ticketId: att.ticketId,
+            uploadUrl: att.uploadUrl,
+            confirmUrl: att.confirmUrl,
+            startOffset: statusRes.receivedBytes,
+          });
+          return;
+        }
+      } catch {
+        // Fallback to clean retry below when ticket is expired or unavailable
+      }
+    }
+
     setAttachments((prev) => prev.filter((a) => a.id !== att.id));
-    startUpload(att.rawFile, att.kind);
+    startUpload(att.rawFile, att.kind, role);
   };
 
   const handleRemoveAttachment = (id: string) => {
@@ -789,29 +1012,48 @@ export const Composer: React.FC<ComposerProps> = ({
   const hasProcessing = attachments.some((a) => a.status === 'processing');
   const hasReadyAttachments = attachments.some((a) => a.status === 'ready' || (!a.status && a.id));
 
+  const noAuthorizedMode =
+    !composerModesLoading && !resolvedCreateAccess.authorized && !resolvedEditAccess.authorized;
+  const legacyInlineEditActive = editingMode && activeUiMode === 'create' && !resolvedCreateAccess.authorized;
   const isSendDisabled =
+    noAuthorizedMode ||
     isStreaming ||
     hasUploading ||
     hasProcessing ||
-    (editingMode
+    (legacyInlineEditActive
       ? !sourceVideoAttachment || !text.trim()
       : !text.trim() && !hasReadyAttachments);
 
   const getSendDisabledTooltip = () => {
+    if (noAuthorizedMode) return 'Create and Edit modes require internal tester authorization';
     if (isStreaming) return 'Scene directing in progress';
     if (hasUploading) return 'Waiting for uploads to finish';
     if (hasProcessing) return 'Validating media attachments (Checking...)';
-    if (editingMode && !sourceVideoAttachment) return 'Attach a video to edit before submitting';
-    if (editingMode && !text.trim()) return 'Describe what changes you want to apply';
+    if (legacyInlineEditActive && !sourceVideoAttachment) return 'Attach a video to edit before submitting';
+    if (legacyInlineEditActive && !text.trim()) return 'Describe what changes you want to apply';
     if (!text.trim() && !hasReadyAttachments)
-      return 'Describe your video concept or attach media to generate';
-    return 'Generate video (Cmd+Enter)';
+      return activeUiMode === 'edit'
+        ? 'Upload footage or describe how you want FRAMORA to edit your video'
+        : 'Describe what you want to create, or attach references';
+    return 'Send instruction (Cmd+Enter)';
   };
 
   const handleSubmit = () => {
     if (isSendDisabled) return;
 
     const readyAttachments = attachments.filter((a) => a.status === 'ready' || !a.status);
+    const attachmentRoles: Record<string, EditAssetRole> = {};
+    for (const att of readyAttachments) {
+      if (att.id) {
+        attachmentRoles[att.id] = att.editRole || defaultEditRoleForKind(att.kind || 'other');
+      }
+    }
+
+    const latestUiMode = composerModeRef.current;
+    const effectiveComposerMode: ComposerWorkspaceMode =
+      latestUiMode === 'edit' && resolvedEditAccess.authorized
+        ? 'edit'
+        : 'create';
 
     onSendMessage(text.trim(), readyAttachments, {
       aspectRatio,
@@ -819,10 +1061,13 @@ export const Composer: React.FC<ComposerProps> = ({
       visualMode,
       editingMode,
       sourceVideo: sourceVideoAttachment,
+      composerMode: effectiveComposerMode,
+      attachmentRoles,
     });
 
     setText('');
     setAttachments([]);
+    setEditUploadPanelOpen(false);
     setSlashMenuMode(null);
   };
 
@@ -858,7 +1103,7 @@ export const Composer: React.FC<ComposerProps> = ({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           onPaste={handlePaste}
-          className={`relative rounded-[16px] border composer-card p-2 transition-all duration-200 shadow-sm ${
+          className={`relative overflow-visible rounded-[16px] border composer-card p-2 transition-all duration-200 shadow-sm ${
             isStreaming ? 'composer-generating' : ''
           } ${
             isDragging
@@ -988,14 +1233,30 @@ export const Composer: React.FC<ComposerProps> = ({
               onChange={handleTextChange}
               onKeyDown={handleKeyDown}
               placeholder={
-                editingMode
-                  ? 'Upload your video, then tell me what to change (cuts, captions, transitions, effects)...'
-                  : placeholder
+                activeUiMode === 'edit'
+                  ? 'Describe what you want FRAMORA to edit...'
+                  : editingMode
+                    ? 'Upload your video, then tell me what to change (cuts, captions, transitions, effects)...'
+                    : placeholder
               }
               rows={2}
               className="w-full bg-transparent resize-none border-none focus:outline-none text-[14px] leading-relaxed text-[var(--cc-text)] placeholder-[var(--cc-muted)] claude-scroll"
               style={{ minHeight: '48px', maxHeight: '220px' }}
             />
+
+            {/* Zone 3: Automatic Edit Mode "+ Upload Media" Control & Categorized Attachment Interface */}
+            {activeUiMode === 'edit' && resolvedEditAccess.authorized && (
+              <EditMediaUploadPanel
+                attachments={attachments}
+                isExpanded={editUploadPanelOpen}
+                onToggleExpanded={() => setEditUploadPanelOpen((prev) => !prev)}
+                onFilesUpload={handleEditMediaUpload}
+                onRetryOrResume={handleRetryUpload}
+                onRemoveAttachment={handleRemoveAttachment}
+                onChangeRole={handleEditRoleChange}
+                onPreviewAttachment={(att) => setPreviewAttachment(att)}
+              />
+            )}
           </div>
 
           {/* Hidden File Inputs for Typed Attachments */}
@@ -1051,10 +1312,122 @@ export const Composer: React.FC<ComposerProps> = ({
             className="hidden"
           />
 
+          {/* Optional Create Mode contextual prompt-first suggestions */}
+          {resolvedCreateAccess.authorized && activeUiMode === 'create' && (
+            <div
+              data-testid="create-mode-suggestions"
+              className="flex items-center justify-between gap-2 pb-2 pt-0.5 px-1 border-b border-[var(--cc-border)]/70 flex-wrap"
+            >
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium border border-[var(--cc-accent)]/40 bg-[var(--cc-accent)]/10 text-[var(--cc-text)]">
+                  <Sparkles size={10} style={{ color: 'var(--cc-accent)' }} />
+                  Create Mode
+                </span>
+                {[
+                  'Find 20 trending topics in my niche.',
+                  'Write a 1,500-word documentary script.',
+                  'Create a storyboard.',
+                  'Create a YouTube Shorts version.',
+                ].map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setText(suggestion);
+                      textareaRef.current?.focus();
+                    }}
+                    className="px-2 py-0.5 rounded-md border border-[var(--cc-border)] text-[var(--cc-muted)] hover:text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              {onOpenCreateStudio && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateStudio}
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--cc-border-strong)] text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors shrink-0"
+                >
+                  Open Create Studio
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Optional Edit Mode contextual suggestions & selection indicator */}
+          {resolvedEditAccess.authorized && activeUiMode === 'edit' && (
+            <div
+              data-testid="edit-mode-suggestions"
+              className="flex items-center justify-between gap-2 pb-2 pt-0.5 px-1 border-b border-[var(--cc-border)]/70 flex-wrap"
+            >
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium border border-[var(--cc-accent)]/40 bg-[var(--cc-accent)]/10 text-[var(--cc-text)]">
+                  <Scissors size={10} style={{ color: 'var(--cc-accent)' }} />
+                  Edit Mode
+                </span>
+                {editSelectionLabel && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10.5px] border border-[var(--cc-border-strong)] text-[var(--cc-text)]">
+                    Target: {editSelectionLabel}
+                  </span>
+                )}
+                {[
+                  'Analyze my footage and find the best takes.',
+                  'Remove pauses and tighten pacing to match my reference.',
+                  'Add punchy captions and export 9:16 Reels.',
+                ].map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setText(suggestion);
+                      textareaRef.current?.focus();
+                    }}
+                    className="px-2 py-0.5 rounded-md border border-[var(--cc-border)] text-[var(--cc-muted)] hover:text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              {onOpenEditStudio && (
+                <button
+                  type="button"
+                  onClick={onOpenEditStudio}
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--cc-border-strong)] text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors shrink-0"
+                >
+                  Open Edit Studio
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Toolbar Row */}
-          <div className="flex items-center justify-between pt-2 px-1 text-[12.5px] gap-1 sm:gap-2 overflow-visible flex-nowrap">
-            {/* Left Group (Exact order: Attach +, Mode chip, Ratio selector, Editing mode toggle) */}
-            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink flex-nowrap">
+          <div
+            data-testid="composer-bottom-toolbar"
+            className="flex flex-wrap items-center justify-between pt-2 px-1 text-[12.5px] gap-x-2 gap-y-1.5 overflow-visible"
+          >
+            {/* Left Group (Two-Mode Selector [Create | Edit], Attach / Media badge, Mode chip, Ratio selector, Editing mode toggle) */}
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0 overflow-visible">
+              {/* 0. Left-side Two-Mode Selector (Create | Edit) */}
+              <ComposerModeSelector
+                mode={activeUiMode}
+                onChangeMode={handleSelectWorkspaceMode}
+                createAccess={resolvedCreateAccess}
+                editAccess={resolvedEditAccess}
+                modesLoading={composerModesLoading}
+              />
+
+              {/* Edit mode quick media count chip when attachments exist */}
+              {activeUiMode === 'edit' && attachments.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="edit-media-attached-badge"
+                  onClick={() => setEditUploadPanelOpen((prev) => !prev)}
+                  className="px-2 py-1 rounded-lg border border-[var(--cc-border)] bg-[var(--cc-sidebar)] text-[11.5px] font-medium text-[var(--cc-text)] hover:border-[var(--cc-accent)] transition-colors shrink-0"
+                >
+                  Media attached: {attachments.length}
+                </button>
+              )}
+
               {/* 1. Attach '+' Menu Button */}
               <button
                 ref={attachButtonRef}
@@ -1129,7 +1502,7 @@ export const Composer: React.FC<ComposerProps> = ({
             </div>
 
             {/* Right Group: Animation style selector + Send button */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 flex-nowrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 ml-auto flex-nowrap">
               {/* Animation Style Selector Button */}
               <button
                 ref={styleButtonRef}
@@ -1680,6 +2053,48 @@ export const Composer: React.FC<ComposerProps> = ({
           </ComposerPortal>
         </div>
       </div>
+
+      {/* In-Composer Media Preview Modal */}
+      {previewAttachment && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewAttachment.name}`}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
+          onClick={() => setPreviewAttachment(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-xl border border-[var(--cc-border-strong)] bg-[var(--cc-card)] p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] font-semibold text-[var(--cc-text)] truncate">
+                {previewAttachment.name}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                className="p-1 rounded hover:bg-[var(--cc-sidebar)] text-[var(--cc-muted)] hover:text-[var(--cc-text)]"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {previewAttachment.scriptText ? (
+              <pre className="max-h-80 overflow-auto p-3 rounded-lg bg-[var(--cc-code-bg)] text-[12px] text-[var(--cc-text)] whitespace-pre-wrap">
+                {previewAttachment.scriptText}
+              </pre>
+            ) : previewAttachment.url && (previewAttachment.type === 'video' || previewAttachment.mime?.startsWith('video/')) ? (
+              <video controls src={previewAttachment.url} className="w-full max-h-96 rounded-lg bg-black" />
+            ) : previewAttachment.url && (previewAttachment.type === 'audio' || previewAttachment.mime?.startsWith('audio/')) ? (
+              <audio controls src={previewAttachment.url} className="w-full" />
+            ) : previewAttachment.url ? (
+              <img src={previewAttachment.url} alt={previewAttachment.name} className="max-h-96 mx-auto rounded-lg object-contain" />
+            ) : (
+              <div className="text-[12px] text-[var(--cc-muted)]">Preview will be ready once upload finishes.</div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Creator Microcopy Footer */}
       <div className="mt-1.5 text-center text-[11px] text-[var(--cc-muted)] select-none">

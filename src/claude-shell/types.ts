@@ -80,6 +80,18 @@ export interface ModelOption {
   description: string;
 }
 
+export type EditAssetRole =
+  | 'raw_footage'
+  | 'b_roll'
+  | 'reference_video'
+  | 'reference_image'
+  | 'voiceover'
+  | 'music'
+  | 'sound_effect'
+  | 'image_graphic'
+  | 'logo_watermark'
+  | 'other';
+
 export interface Attachment {
   id: string;
   name: string;
@@ -90,11 +102,17 @@ export interface Attachment {
   thumbnail?: string;
   rawFile?: File;
   kind?: 'script' | 'voiceover' | 'broll' | 'reference_image' | 'reference_video' | 'other';
+  editRole?: EditAssetRole;
   status?: 'uploading' | 'processing' | 'ready' | 'error';
   progress?: number;
   error?: string;
   scriptText?: string;
   ticketId?: string;
+  uploadUrl?: string;
+  confirmUrl?: string;
+  mime?: string;
+  width?: number;
+  height?: number;
   abortController?: AbortController;
 }
 
@@ -184,4 +202,70 @@ export interface UserProfile {
   tokensUsed: number;
   tokenLimit: number;
   role?: 'admin' | 'user';
+}
+
+/**
+ * Strictly two operating modes exposed in FRAMORA Composer: CREATE and EDIT.
+ * Chat is the shared writing interface for both modes, never a third mode.
+ */
+export type ComposerMode = 'create' | 'edit';
+
+export type ApiComposerWorkspaceMode = 'create' | 'edit';
+
+export interface ComposerModeAccessState {
+  authorized: boolean;
+  reason?: string;
+}
+
+export interface ComposerModeOptionDescriptor {
+  id: ComposerMode;
+  apiMode: ApiComposerWorkspaceMode;
+  label: string;
+  description: string;
+  available: boolean;
+  unavailableBadge?: string;
+  unavailableReason?: string;
+}
+
+export function toApiComposerMode(
+  mode: ComposerMode | string | null | undefined,
+): ApiComposerWorkspaceMode {
+  return mode === 'edit' ? 'edit' : 'create';
+}
+
+export function fromApiComposerMode(
+  mode: ApiComposerWorkspaceMode | string | null | undefined,
+): ComposerMode {
+  return mode === 'edit' ? 'edit' : 'create';
+}
+
+export function getComposerModeOptions(access?: {
+  create?: ComposerModeAccessState;
+  edit?: ComposerModeAccessState;
+  loading?: boolean;
+}): ComposerModeOptionDescriptor[] {
+  const createAvailable = Boolean(access?.create?.authorized);
+  const editAvailable = Boolean(access?.edit?.authorized);
+  const unavailableBadge = access?.loading ? 'Checking access' : 'Internal only';
+
+  return [
+    {
+      id: 'create',
+      apiMode: 'create',
+      label: 'Create',
+      description: 'Create new videos from ideas, scripts & instructions',
+      available: createAvailable,
+      unavailableBadge: createAvailable ? undefined : unavailableBadge,
+      unavailableReason: createAvailable ? undefined : access?.create?.reason,
+    },
+    {
+      id: 'edit',
+      apiMode: 'edit',
+      label: 'Edit',
+      description: 'Edit existing videos from footage, B-roll & references',
+      available: editAvailable,
+      unavailableBadge: editAvailable ? undefined : unavailableBadge,
+      unavailableReason: editAvailable ? undefined : access?.edit?.reason,
+    },
+  ];
 }

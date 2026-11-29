@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import './theme.css';
 import {
   ThemeMode,
@@ -12,6 +13,9 @@ import {
   UserProfile,
   AspectRatio,
   VideoDuration,
+  ComposerModeAccessState,
+  EditAssetRole,
+  fromApiComposerMode,
 } from './types';
 import {
   INITIAL_USER,
@@ -23,14 +27,14 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { MessageList } from './components/MessageList';
-import { Composer } from './components/Composer';
+import { Composer, type ComposerWorkspaceMode } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast, ToastMessage } from './components/Toast';
 import { AdminAnimationLibrary } from './components/AdminAnimationLibrary';
-import { workspaceApi, ProjectItem, ConversationItem, MessageItem, api, User } from '../lib/api';
+import { workspaceApi, createModeApi, editModeApi, ProjectItem, ConversationItem, MessageItem, api, User } from '../lib/api';
 
 const isMockMode = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
@@ -93,8 +97,23 @@ export const ClaudeCodeShell: React.FC = () => {
     };
   }, [theme]);
 
-  // Sidebar & Right Panel toggle states
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Sidebar & Right Panel toggle states (collapse sidebar by default below md 768px so mobile Composer never squeezes)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let wasMobile = window.innerWidth < 768;
+    const handleResize = () => {
+      const nowMobile = window.innerWidth < 768;
+      if (nowMobile && !wasMobile) {
+        setIsSidebarOpen(false);
+      }
+      wasMobile = nowMobile;
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(false);
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>('diff');
   const [activeDiff, setActiveDiff] = useState<FileDiffSummary>(MOCK_DIFF_SUMMARY);
@@ -107,8 +126,16 @@ export const ClaudeCodeShell: React.FC = () => {
   const [isStreaming, setIsStreaming] = useState(false);
 
   // Motion engine & direction mode configuration
+  const navigate = useNavigate();
   const [selectedModel, setSelectedModel] = useState<ModelOption>(AVAILABLE_MODELS[0]);
   const [editMode, setEditMode] = useState<EditMode>('ask');
+  const [composerMode, setComposerMode] = useState<ComposerWorkspaceMode>('create');
+  const composerModeRef = useRef<ComposerWorkspaceMode>('create');
+  const [createModeAccess, setCreateModeAccess] = useState<ComposerModeAccessState>({ authorized: false });
+  const [editModeAccess, setEditModeAccess] = useState<ComposerModeAccessState>({ authorized: false });
+  const [composerModesLoading, setComposerModesLoading] = useState<boolean>(!isMockMode);
+  const createModeAuthorized = createModeAccess.authorized;
+  const editModeAuthorized = editModeAccess.authorized;
 
   // Modals & Overlays
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -153,10 +180,13 @@ export const ClaudeCodeShell: React.FC = () => {
       }
       const convRes = await workspaceApi.getConversation(convId).catch(() => null);
       if (convRes?.conversation) {
-        const c = convRes.conversation;
+        const c = convRes.conversation as any;
         if (c.direction_mode) setEditMode(c.direction_mode as EditMode);
         if (c.last_right_panel_tab) setRightPanelTab(c.last_right_panel_tab as RightPanelTab);
         if (typeof c.right_panel_open === 'number') setIsRightPanelOpen(Boolean(c.right_panel_open));
+        const restoredMode: ComposerWorkspaceMode = fromApiComposerMode(c.active_composer_mode);
+        composerModeRef.current = restoredMode;
+        setComposerMode(restoredMode);
       }
     } catch (err) {
       console.error('Failed to load session messages:', err);
@@ -168,6 +198,7 @@ export const ClaudeCodeShell: React.FC = () => {
     if (isMockMode) return;
 
     let isMounted = true;
+    setComposerModesLoading(true);
     const initData = async () => {
       try {
         api.get<{ user: User }>('/api/auth/me').then((res) => {
@@ -181,6 +212,27 @@ export const ClaudeCodeShell: React.FC = () => {
             }));
           }
         }).catch(() => {});
+
+        Promise.allSettled([
+          createModeApi.getCapabilities(),
+          editModeApi.getCapabilities(),
+        ]).then(([createRes, editRes]) => {
+          if (!isMounted) return;
+          const cr = createRes.status === 'fulfilled'
+            ? { authorized: Boolean(createRes.value?.authorized), reason: createRes.value?.reason }
+            : { authorized: false, reason: 'Internal-only access required' };
+          const er = editRes.status === 'fulfilled'
+            ? { authorized: Boolean(editRes.value?.authorized), reason: editRes.value?.reason }
+            : { authorized: false, reason: 'Internal-only access required' };
+          setCreateModeAccess(cr);
+          setEditModeAccess(er);
+          if (!cr.authorized && er.authorized) {
+            composerModeRef.current = 'edit';
+            setComposerMode('edit');
+          }
+        }).finally(() => {
+          if (isMounted) setComposerModesLoading(false);
+        });
 
         const res = await workspaceApi.listProjects();
         if (!isMounted) return;
@@ -248,6 +300,10 @@ export const ClaudeCodeShell: React.FC = () => {
   // New Video Project
   const handleNewSession = async () => {
     setCenterView('chat');
+    const defaultMode: ComposerWorkspaceMode =
+      !createModeAuthorized && editModeAuthorized ? 'edit' : 'create';
+    composerModeRef.current = defaultMode;
+    setComposerMode(defaultMode);
     if (isMockMode) {
       const newId = `sess-${Date.now()}`;
       const newSession: Session = {
@@ -516,6 +572,8 @@ export const ClaudeCodeShell: React.FC = () => {
       visualMode?: string;
       editingMode?: boolean;
       sourceVideo?: Attachment;
+      composerMode?: ComposerWorkspaceMode;
+      attachmentRoles?: Record<string, EditAssetRole>;
     }
   ) => {
     const isEditFlow = format?.editingMode || false;
@@ -562,23 +620,36 @@ export const ClaudeCodeShell: React.FC = () => {
           }).catch(() => {});
         }
 
+        const requestedComposerMode: ComposerWorkspaceMode =
+          format?.composerMode !== undefined ? format.composerMode : composerModeRef.current;
+        const activeComposerMode: ComposerWorkspaceMode =
+          requestedComposerMode === 'edit' && editModeAuthorized
+            ? 'edit'
+            : requestedComposerMode === 'create' && createModeAuthorized
+              ? 'create'
+              : requestedComposerMode;
+
         const res = await workspaceApi.sendMessage(convId, {
           content: text,
           directionMode: editMode as 'ask' | 'auto' | 'plan',
           attachments: attachments.map((a) => a.id),
+          attachmentRoles: format?.attachmentRoles,
           animationStyle: format?.animationStyle,
           visualMode: format?.visualMode,
           aspectRatio: format?.aspectRatio,
           editingMode: isEditFlow,
           sourceVideo: format?.sourceVideo?.id,
+          composerMode: activeComposerMode,
         });
 
         setIsStreaming(false);
         const assistantMsg = mapApiMessage(res.assistantMessage);
         setMessages((prev) => [...prev, assistantMsg]);
         addToast(
-          isEditFlow ? 'Edits rendered' : 'Render finished',
-          isEditFlow ? 'Review changes in Live preview' : 'Preview ready in Video tab'
+          activeComposerMode === 'edit' ? 'Edit Mode orchestrated' : 'Create Mode orchestrated',
+          activeComposerMode === 'edit'
+            ? 'Review edit workflow results or continue via chat'
+            : 'Review production results or continue via chat'
         );
       } catch (err: any) {
         setIsStreaming(false);
@@ -798,6 +869,9 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                     onRetry={handleRetry}
                     onFeedback={handleFeedback}
                     onTodoToggle={handleTodoToggle}
+                    onActionCompleted={(title, detail) => {
+                      addToast(title, detail);
+                    }}
                   />
                 )}
               </div>
@@ -808,6 +882,49 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                 projectId={activeSession.projectId}
                 initialStyleId={activeSession.animationStyle}
                 initialAspectRatio={activeSession.aspectRatio}
+                composerMode={
+                  composerMode === 'edit' && editModeAuthorized
+                    ? 'edit'
+                    : createModeAuthorized
+                      ? 'create'
+                      : editModeAuthorized
+                        ? 'edit'
+                        : composerMode
+                }
+                createModeAuthorized={createModeAuthorized}
+                editModeAuthorized={editModeAuthorized}
+                createModeAccess={createModeAccess}
+                editModeAccess={editModeAccess}
+                composerModesLoading={composerModesLoading}
+                onChangeComposerMode={(nextMode) => {
+                  if (nextMode === 'create' && !createModeAuthorized) return;
+                  if (nextMode === 'edit' && !editModeAuthorized) return;
+                  composerModeRef.current = nextMode;
+                  setComposerMode(nextMode);
+                  const convId = activeSession.conversationId || activeSession.id;
+                  if (!isMockMode && convId) {
+                    editModeApi.switchMode(convId, nextMode).catch(() => {});
+                    if (nextMode === 'create') {
+                      createModeApi.getContext(activeSession.projectId).catch(() => {});
+                    } else if (nextMode === 'edit') {
+                      editModeApi.getContext(activeSession.projectId).catch(() => {});
+                    }
+                  }
+                  addToast(
+                    nextMode === 'edit' ? 'Edit Mode active' : 'Create Mode active',
+                    nextMode === 'edit'
+                      ? 'Conversation preserved — upload footage via + Upload Media and describe edits'
+                      : 'Conversation preserved — describe what you want FRAMORA to create'
+                  );
+                }}
+                onOpenCreateStudio={() => {
+                  const pid = activeSession.projectId;
+                  navigate(pid ? `/app/studios/create?project=${encodeURIComponent(pid)}` : '/app/studios/create');
+                }}
+                onOpenEditStudio={() => {
+                  const pid = activeSession.projectId;
+                  navigate(pid ? `/app/studios/edit?project=${encodeURIComponent(pid)}` : '/app/studios/edit');
+                }}
                 onSendMessage={handleSendMessage}
                 onStopStreaming={handleStopStreaming}
                 isStreaming={isStreaming}
@@ -819,9 +936,9 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                 isEditingMode={activeSession.editingMode || false}
                 onToggleEditingMode={handleToggleEditingMode}
                 placeholder={
-                  messages.length === 0
-                    ? 'Describe your video, or paste your voice-over script...'
-                    : 'Direct scenes, add captions, or adjust audio...'
+                  composerMode === 'edit' && editModeAuthorized
+                    ? 'Describe what you want FRAMORA to edit...'
+                    : 'Write what you want to create (topics, script, voiceover, storyboard, render, export)...'
                 }
               />
             </>

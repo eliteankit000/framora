@@ -6,7 +6,7 @@ import {
 } from '../components/ui';
 import { FileDrop, QACheckList, ListSkeleton } from '../components/shared';
 import { useApi } from '../lib/hooks';
-import { api } from '../lib/api';
+import { api, createModeApi, editModeApi } from '../lib/api';
 import { bytes, dateTime, timeAgo } from '../lib/format';
 
 const STATUS_TONE: Record<string, 'neutral' | 'accent' | 'success' | 'danger' | 'warn' | 'info'> = {
@@ -31,6 +31,8 @@ export default function Admin() {
   const styles = useApi<{ styles: any[] }>('/api/animation-styles?all=1');
   const packages = useApi<{ packages: any[] }>('/api/admin/import-jobs');
   const users = useApi<{ users: any[] }>('/api/admin/users');
+  const createModeUsers = useApi<{ users: any[]; settings: Record<string, string> }>('/api/create/admin/users');
+  const editModeUsers = useApi<{ users: any[]; settings: Record<string, string> }>('/api/edit/admin/users');
   const audit = useApi<{ logs: any[] }>('/api/admin/audit-logs?limit=80');
   const settings = useApi<{ settings: any }>('/api/admin/settings');
   const health = useApi<any>('/api/health');
@@ -41,7 +43,7 @@ export default function Admin() {
   const [inspection, setInspection] = useState<any>(null);
 
   const refreshAll = async () => {
-    await Promise.all([overview.reload(true), styles.reload(true), packages.reload(true), users.reload(true), audit.reload(true), settings.reload(true)]);
+    await Promise.all([overview.reload(true), styles.reload(true), packages.reload(true), users.reload(true), createModeUsers.reload(true), editModeUsers.reload(true), audit.reload(true), settings.reload(true)]);
   };
 
   return (
@@ -178,13 +180,45 @@ export default function Admin() {
                   <Td>{u.mfa_enabled ? <Badge tone="success">on</Badge> : <Badge tone="warn">off</Badge>}</Td>
                   <Td className="whitespace-nowrap text-muted">{timeAgo(u.last_login_at)}</Td>
                   <Td>
-                    {u.role !== 'admin' && (
-                      <Button size="sm" variant={u.status === 'suspended' ? 'secondary' : 'danger'} onClick={async () => {
-                        await api.post(`/api/admin/users/${u.id}/suspend`, { suspend: u.status !== 'suspended' });
-                        push({ title: u.status === 'suspended' ? 'User restored' : 'User suspended', tone: 'success' });
-                        await refreshAll();
-                      }}>{u.status === 'suspended' ? 'Restore' : 'Suspend'}</Button>
-                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {u.role !== 'admin' && (() => {
+                        const cmUser = createModeUsers.data?.users?.find((c) => c.id === u.id);
+                        const cmOn = Boolean(cmUser?.create_mode_enabled || cmUser?.entitlement_enabled);
+                        const emUser = editModeUsers.data?.users?.find((c) => c.id === u.id);
+                        const emOn = Boolean(emUser?.edit_mode_enabled || emUser?.entitlement_enabled);
+                        return (
+                          <>
+                            <Button
+                              size="sm"
+                              variant={cmOn ? 'primary' : 'secondary'}
+                              onClick={async () => {
+                                await createModeApi.setUserEntitlement(u.id, !cmOn, 'Toggled via Admin Console');
+                                push({ title: !cmOn ? 'Granted internal Create Mode access' : 'Revoked Create Mode access', tone: 'success' });
+                                await refreshAll();
+                              }}
+                            >
+                              {cmOn ? 'Create: ON' : 'Grant Create'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={emOn ? 'primary' : 'secondary'}
+                              onClick={async () => {
+                                await editModeApi.setUserEntitlement(u.id, !emOn, 'Toggled via Admin Console');
+                                push({ title: !emOn ? 'Granted internal Edit Mode access' : 'Revoked Edit Mode access', tone: 'success' });
+                                await refreshAll();
+                              }}
+                            >
+                              {emOn ? 'Edit: ON' : 'Grant Edit'}
+                            </Button>
+                            <Button size="sm" variant={u.status === 'suspended' ? 'secondary' : 'danger'} onClick={async () => {
+                              await api.post(`/api/admin/users/${u.id}/suspend`, { suspend: u.status !== 'suspended' });
+                              push({ title: u.status === 'suspended' ? 'User restored' : 'User suspended', tone: 'success' });
+                              await refreshAll();
+                            }}>{u.status === 'suspended' ? 'Restore' : 'Suspend'}</Button>
+                          </>
+                        );
+                      })()}
+                    </div>
                   </Td>
                 </Tr>
               ))}

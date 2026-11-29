@@ -64,7 +64,8 @@ projectsRouter.get('/projects', (req, res) => {
       (SELECT COUNT(*) FROM scripts s WHERE s.project_id = p.id) AS script_count,
       (SELECT COUNT(*) FROM project_assets a WHERE a.project_id = p.id) AS asset_count,
       (SELECT COUNT(*) FROM render_jobs j WHERE j.project_id = p.id) AS job_count,
-      (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id AND c.deleted_at IS NULL) AS conversation_count
+      (SELECT COUNT(*) FROM conversations c WHERE c.project_id = p.id AND c.deleted_at IS NULL) AS conversation_count,
+      (SELECT c.id FROM conversations c WHERE c.project_id = p.id AND c.deleted_at IS NULL ORDER BY c.updated_at DESC LIMIT 1) AS "defaultConversationId"
     FROM projects p
     WHERE ${whereClause}
     ORDER BY p.updated_at DESC, p.id DESC

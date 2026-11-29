@@ -92,6 +92,8 @@ export const Icon = {
   target: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></Svg>,
   layers2: (p: P) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M3 9h18M9 21V9" /></Svg>,
   eye: (p: P) => <Svg {...p}><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.6" /></Svg>,
+  eyeOff: (p: P) => <Svg {...p}><path d="M3 3l18 18" /><path d="M10.6 10.6a2.6 2.6 0 0 0 3.5 3.5" /><path d="M9.9 5.3A10.3 10.3 0 0 1 12 5.1c6 0 9.5 6.9 9.5 6.9a17.2 17.2 0 0 1-3.2 4.2" /><path d="M6.6 6.6C4 8.5 2.5 12 2.5 12s3.5 6.9 9.5 6.9c1.4 0 2.7-.3 3.9-.8" /></Svg>,
+  mail: (p: P) => <Svg {...p}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></Svg>,
   info: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 8h.01" /></Svg>,
   spark: (p: P) => <Svg {...p}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" /></Svg>,
   sidebar: (p: P) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M9 3v18" /></Svg>,

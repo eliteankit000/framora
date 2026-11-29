@@ -4,7 +4,8 @@ import { Alert, AnchorButton, Avatar, Badge, Button, Card, Field, Input, PageHea
 import { useApi } from '../lib/hooks';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { bytes, dateTime, timeAgo } from '../lib/format';
+import { ensureSupabaseClient, formatSupabaseAuthError } from '../lib/supabase';
+import { bytes, timeAgo } from '../lib/format';
 
 export default function Settings() {
   const { user, refresh } = useAuth();
@@ -32,7 +33,35 @@ export default function Settings() {
   const changePassword = async () => {
     setBusy(true);
     try {
-      await api.post('/api/auth/password', pw);
+      if (user?.authProvider === 'supabase') {
+        const { client } = await ensureSupabaseClient();
+        if (!client) {
+          push({ title: 'Could not change password', description: 'Supabase Auth client is not configured.', tone: 'error' });
+          return;
+        }
+        const { data: reauthData, error: reauthErr } = await client.auth.signInWithPassword({
+          email: user.email,
+          password: pw.currentPassword,
+        });
+        if (reauthErr || !reauthData?.session) {
+          push({ title: 'Could not change password', description: 'Current password is incorrect', tone: 'error' });
+          return;
+        }
+        const { error: updErr } = await client.auth.updateUser({ password: pw.newPassword });
+        if (updErr) {
+          push({ title: 'Could not change password', description: formatSupabaseAuthError(updErr, 'password'), tone: 'error' });
+          return;
+        }
+        const { data: latestSess } = await client.auth.getSession();
+        if (latestSess?.session?.access_token) {
+          await api.post('/api/auth/supabase/password-updated', {
+            accessToken: latestSess.session.access_token,
+            keepCurrentSession: true,
+          });
+        }
+      } else {
+        await api.post('/api/auth/password', pw);
+      }
       push({ title: 'Password changed', description: 'Other sessions were revoked.', tone: 'success' });
       setPw({ currentPassword: '', newPassword: '' });
       await sessions.reload(true);
@@ -53,6 +82,19 @@ export default function Settings() {
   const requestVerificationEmail = async () => {
     setBusy(true);
     try {
+      if (user?.authProvider === 'supabase' && user.email) {
+        const { client } = await ensureSupabaseClient();
+        if (client) {
+          const { error: resendErr } = await client.auth.resend({
+            type: 'signup',
+            email: user.email,
+            options: { emailRedirectTo: `${window.location.origin}/verify-email` },
+          });
+          if (resendErr) throw new Error(formatSupabaseAuthError(resendErr, 'resend'));
+          push({ title: 'Verification email requested', description: 'Check your inbox for a confirmation link.', tone: 'success' });
+          return;
+        }
+      }
       await api.post('/api/auth/verify-email/request', {});
       push({ title: 'Verification email requested', description: 'Check your inbox for a confirmation link.', tone: 'success' });
     } catch (err: any) {
@@ -159,7 +201,21 @@ export default function Settings() {
               <Card className="overflow-hidden">
                 <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
                   <h2 className="text-[14px] font-semibold">Active sessions</h2>
-                  <Button size="sm" variant="danger" onClick={async () => { await api.post('/api/auth/sessions/revoke-all'); push({ title: 'All sessions revoked', tone: 'success' }); window.location.href = '/signin'; }}>Revoke all</Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={async () => {
+                      await api.post('/api/auth/sessions/revoke-all');
+                      if (user?.authProvider === 'supabase') {
+                        const { client } = await ensureSupabaseClient();
+                        await client?.auth.signOut({ scope: 'global' }).catch(() => {});
+                      }
+                      push({ title: 'All sessions revoked', tone: 'success' });
+                      window.location.href = '/signin';
+                    }}
+                  >
+                    Revoke all
+                  </Button>
                 </div>
                 {sessions.loading ? <div className="p-4"><Skeleton className="h-20" /></div> : (
                   <Table head={['Device', 'IP', 'Last seen', '']}>

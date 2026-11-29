@@ -116,16 +116,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside
-      className="flex flex-col h-full shrink-0 select-none transition-all duration-200 ease-out z-20"
-      style={{
-        width: isOpen ? 280 : 0,
-        backgroundColor: 'var(--cc-sidebar)',
-        borderRight: isOpen ? '1px solid var(--cc-border)' : 'none',
-        overflow: 'hidden',
-        opacity: isOpen ? 1 : 0,
-      }}
-    >
+    <>
+      {isOpen && (
+        <div
+          aria-hidden="true"
+          onClick={onToggle}
+          className="fixed inset-0 bg-black/45 z-20 md:hidden"
+        />
+      )}
+      <aside
+        className="fixed inset-y-0 left-0 md:relative md:inset-auto flex flex-col h-full shrink-0 select-none transition-all duration-200 ease-out z-30 md:z-20"
+        style={{
+          width: isOpen ? 280 : 0,
+          backgroundColor: 'var(--cc-sidebar)',
+          borderRight: isOpen ? '1px solid var(--cc-border)' : 'none',
+          overflow: 'hidden',
+          opacity: isOpen ? 1 : 0,
+        }}
+      >
       <div className="flex flex-col h-full w-[280px]">
         {/* Top Header */}
         <div className="h-12 px-3.5 flex items-center justify-between claude-hairline-b shrink-0">
@@ -519,5 +527,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

@@ -5,7 +5,7 @@ import { Logo } from './logo';
 import { Avatar, Badge, ButtonLink, Dropdown, EmptyState, IconButton, Input, Modal, Skeleton, cx, useDialogA11y } from './ui';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
-import { workspaceApi, type SearchResult } from '../lib/api';
+import { workspaceApi, createModeApi, editModeApi, type SearchResult } from '../lib/api';
 import { timeAgo } from '../lib/format';
 
 type RecentProject = { id: string; name: string; updated_at: string };
@@ -22,6 +22,8 @@ const STUDIOS_NAV = [
   { to: '/app/studios/script',     label: 'Script Studio',    icon: 'pen'    },
   { to: '/app/studios/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
   { to: '/app/studios/references', label: 'Reference Studio', icon: 'layers' },
+  { to: '/app/studios/create',     label: 'Create Studio',    icon: 'sparkles' },
+  { to: '/app/studios/edit',       label: 'Edit Studio',      icon: 'edit'   },
   { to: '/app/studios/video',      label: 'Video Studio',     icon: 'video'  },
   { to: '/app/studios/library',    label: 'Library',          icon: 'film'   },
 ] as const;
@@ -71,6 +73,29 @@ function NavTooltip({
 
 export default function AppShell() {
   const { user, signOut } = useAuth();
+  const [createModeAuthorized, setCreateModeAuthorized] = useState(false);
+  const [editModeAuthorized, setEditModeAuthorized] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    createModeApi.getCapabilities().then((caps) => {
+      if (active) setCreateModeAuthorized(Boolean(caps?.authorized));
+    }).catch(() => {
+      if (active) setCreateModeAuthorized(false);
+    });
+    editModeApi.getCapabilities().then((caps) => {
+      if (active) setEditModeAuthorized(Boolean(caps?.authorized));
+    }).catch(() => {
+      if (active) setEditModeAuthorized(false);
+    });
+    return () => { active = false; };
+  }, [user?.id]);
+
+  const visibleStudiosNav = STUDIOS_NAV.filter((item) => {
+    if (item.to === '/app/studios/create') return createModeAuthorized;
+    if (item.to === '/app/studios/edit') return editModeAuthorized;
+    return true;
+  });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('framora.nav') === 'collapsed');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedProjects, setExpandedProjects] = useState<string[]>([]);
@@ -477,7 +502,7 @@ export default function AppShell() {
           {/* Collapsed Studios Icon Stack */}
           {isCol && (
             <nav aria-label="Studios" className="flex flex-col gap-0.5 px-2">
-              {STUDIOS_NAV.map(item => {
+              {visibleStudiosNav.map(item => {
                 const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                 return (
                   <NavItem
@@ -499,7 +524,7 @@ export default function AppShell() {
                 <h2 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Studios</h2>
               </div>
               <nav aria-label="Studios" className="space-y-0.5">
-                {STUDIOS_NAV.map(item => {
+                {visibleStudiosNav.map(item => {
                   const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                   return (
                     <NavItem
@@ -585,6 +610,7 @@ export default function AppShell() {
     : location.pathname.includes('/script') ? 'Script Studio'
     : location.pathname.includes('/dna') ? 'DNA Analyzer'
     : location.pathname.includes('/references') ? 'Reference Studio'
+    : location.pathname.includes('/create') ? 'Create Studio'
     : location.pathname.includes('/video') ? 'Video Studio'
     : location.pathname.includes('/library') ? 'Library'
     : location.pathname.includes('/queue') ? 'Render Queue'

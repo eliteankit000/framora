@@ -473,28 +473,24 @@ html[data-theme="light"],
 
 /* Strict collapse order based on composer container width */
 /* 1. First to collapse when tight: Direction Mode chip text -> icon-only */
-@container composer (max-width: 620px) {
+@container composer (max-width: 640px) {
   .composer-mode-text {
     display: none !important;
   }
 }
 
 /* 2. Second to collapse: Editing mode toggle text -> icon-only */
-@container composer (max-width: 520px) {
+@container composer (max-width: 560px) {
   .composer-editing-text {
     display: none !important;
   }
 }
 
-/* 3. Third to collapse: Aspect Ratio text -> icon-only */
-@container composer (max-width: 430px) {
+/* 3. Third to collapse: Aspect Ratio & Animation Style text -> compact icons/thumbnail */
+@container composer (max-width: 490px) {
   .composer-ratio-text {
     display: none !important;
   }
-}
-
-/* 4. Fourth to collapse: Animation Style button text -> mini thumbnail only */
-@container composer (max-width: 350px) {
   .composer-style-text {
     display: none !important;
   }

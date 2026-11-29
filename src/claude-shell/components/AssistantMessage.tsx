@@ -13,6 +13,7 @@ import { ToolCallBlock } from './ToolCallBlock';
 import { DiffBlock } from './DiffBlock';
 import { TodoCard } from './TodoCard';
 import { PermissionCard } from './PermissionCard';
+import { ComposerStructuredCard } from './ComposerStructuredCard';
 
 interface AssistantMessageProps {
   message: Message;
@@ -21,6 +22,7 @@ interface AssistantMessageProps {
   onRetry?: () => void;
   onTodoToggle?: (todoId: string) => void;
   onFeedback?: (messageId: string, feedback: 'up' | 'down' | null) => void;
+  onActionCompleted?: (title: string, detail: string, responseData?: any) => void;
 }
 
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({
@@ -30,6 +32,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({
   onRetry,
   onTodoToggle,
   onFeedback,
+  onActionCompleted,
 }) => {
   const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
   const [copiedFull, setCopiedFull] = useState(false);
@@ -260,6 +263,12 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({
         {renderMarkdownContent(message.content)}
         {message.isStreaming && <span className="claude-cursor" />}
       </div>
+
+      {/* 7. Structured Create/Edit results & inline workflow actions */}
+      <ComposerStructuredCard
+        structuredParts={message.structuredParts}
+        onActionCompleted={onActionCompleted}
+      />
 
       {/* Message Hover Actions */}
       <div className="flex items-center gap-1 mt-2.5 opacity-0 group-hover:opacity-100 transition-opacity text-[var(--cc-muted)]">
