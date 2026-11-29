@@ -1055,3 +1055,14 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 
 
 
+
+
+## Create Mode requirements documentation — 2026-11-29
+
+| Task | Status | Evidence / next action |
+|---|---|---|
+| Create authoritative Create Mode specification | IMPLEMENTED | Added `docs/CREATEMODE.md` with 33 numbered sections, full supplied micro-level requirements, Mermaid user journey, and repository-specific current/proposed architecture reconciliation. |
+| Preserve current architecture and brand decisions | VERIFIED (documentation cross-check) | Cross-checked README, package manifest, `AGENTS.md`, `DESIGN.md`, brand decision, System Design, AI Provider Spec, Video Pipeline Spec, Security Spec and progress ledger. This is a documentation cross-check, not runtime verification. |
+| Markdown/document validation | VERIFIED (static checks) | 33 numbered sections; Mermaid fenced block present; Markdown fences balanced; heading levels 1–3 with no skipped level; repository references linked. No Mermaid renderer/parser or application tests were run. |
+| Application code / database changes | NOT_APPLICABLE | No application source code, migrations, schema, configuration, dependencies or runtime behavior changed. |
+| Remaining action | BLOCKED / OWNER REVIEW | Review the new requirements document, reconcile it with the missing `docs/reference/FRAMORA_PRODUCTION_READINESS_MASTER_PLAN.txt` when supplied, and approve any architecture or product conflicts before implementation. |
