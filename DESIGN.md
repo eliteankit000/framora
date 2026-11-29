@@ -1,17 +1,20 @@
 # FRAMORA — Frontend Design Rulebook & Specification
 
-> **Status:** ACTIVE AUTHORITATIVE BASELINE (`CONF-001` Light-Only / Violet `#6244C5`)  
+> **Status:** ACTIVE AUTHORITATIVE BASELINE (`CONF-001` Resolved: Dual-System Separation — Ultra-Deep Matte Black `#080808` / Terracotta `#D97757` for `ClaudeCodeShell` at `/legacy-ui`; Light-Only `#FAF9F6` / Violet `#6244C5` for `/`, `/signin`, `/signup`, `/app/studios/*`)  
 > **Product:** FRAMORA · *Where Ideas Become Motion.*  
-> **Scope:** Repository-local design specification governing all active frontend files under `src/` (`src/pages/*`, `src/components/*`, `src/styles.css`, `tailwind.config.js`, `index.html`).  
-> **Governance Conflict (`CONF-001`):** `OPEN / BLOCKED` for unapproved Rev 2.1 dark/terracotta draft (`../../DESIGN.md` outside `.git`). Active UI remains **light-only** with violet `#6244C5` accent per `CLAUDE.md` §2/§3.3, `PRD.md` §3 (`DEC-005`), `FEATURES.md` §1.1, `docs/BRAND_NAMING_DECISION.md`, and `docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md`.
+> **Scope:** Repository-local design specification governing all active frontend files under `src/` (`src/claude-shell/*`, `src/pages/*`, `src/components/*`, `src/styles.css`, `tailwind.config.js`, `index.html`).  
+> **Governance Decision (`CONF-001`):** **RESOLVED BY OWNER DECISION (2026-11-29).** The product owner explicitly approved ultra-deep matte black (`#080808`) with terracotta (`#D97757`) exclusively for the primary `ClaudeCodeShell` workspace (`/legacy-ui`), while keeping Landing (`/`), Auth (`/signin`, `/signup`), and Studio pages (`/app/studios/*`) strictly light-only (`#FAF9F6`) with violet (`#6244C5`). Global dark mode remains prohibited.
 
 ---
 
 ## 1. Governance Authority & Precedence
 
 1. **Precedence:** This repository-local `/DESIGN.md` implements the active owner-approved visual baseline in `CLAUDE.md` §2/§3.3, `PRD.md` §3 (`DEC-005`, `DEC-006`, `UX-002..UX-004`), `FEATURES.md` §1.1, and `docs/audit/REQUIREMENTS_CONFLICT_REGISTER.md` (`CONF-001`).
-2. **Dark Mode & Terracotta Prohibited Without Owner Approval:** Dark themes (`.claude-theme-dark`, `data-theme="dark"`, Tailwind `dark:` variants, `<meta theme-color="#1F1E1D">`), dark-mode switches, `--cc-*` CSS custom properties, `ClaudeCodeShell`, and terracotta `#D97757` accent colors must **not** be used in active frontend routes or components unless the product owner explicitly resolves `CONF-001`.
-3. **Unmounted Legacy Mock Shell:** Files under `src/claude-shell/` are legacy unmounted artifacts retained temporarily on disk (still inspected by `tests/step5-composer-ui-components.test.ts`) and are excluded from active route mounting and active UI compliance validation until their removal is authorized.
+2. **Intentional Dual-System Separation (No Global Dark Mode):**
+   - `ClaudeCodeShell` at `/legacy-ui` uses the owner-approved ultra-deep matte-black workspace palette (`#080808` background, `#111111` sidebar, `#181818` cards, `#D97757` terracotta accent) via centralized `--cc-*` CSS custom properties in `src/claude-shell/theme.css`.
+   - Landing (`/`), Auth (`/signin`, `/signup`), and Studio sub-pages (`/app/studios/*`) remain strictly **light-only** (`#FAF9F6` background, `#F5F4F0` sidebar, `#FFFFFF` surface, `#6244C5` violet accent).
+   - Global dark mode is **not** permitted; `ClaudeCodeShell` must clean up `data-theme` and `.claude-theme-*` classes on unmount, and dark-theme / `--cc-*` / `#D97757` tokens must **not** leak into `/`, `/signin`, `/signup`, or `/app/studios/*`.
+3. **Primary Main Frontend (`ClaudeCodeShell` at `/legacy-ui`):** Per explicit owner directive on 2026-11-29, `ClaudeCodeShell` (`src/claude-shell/ClaudeCodeShell.tsx`) mounted at `/legacy-ui` (with `/app` and `/code` redirecting to `/legacy-ui`) is locked as the **primary main frontend UI**. The previous `/app/chat` (`ChatWorkspace.tsx`) route has been permanently removed. Landing (`/`), Auth (`/signin`, `/signup`), and Studio sub-pages (`/app/studios/*`) retain the `CONF-001` light-only `#FAF9F6` + `#6244C5` violet tokens.
 4. **Compatibility Identifiers (`CONF-003`):** User-facing copy must say **FRAMORA** (*Where Ideas Become Motion.*); internal compatibility identifiers (`vistoon_session`, `VISTOON_*`, DB/API paths) follow `docs/BRAND_NAMING_DECISION.md`.
 
 ---
@@ -21,7 +24,7 @@
 1. **Entry & Routing Contract:**
    - `/` Public Marketing Landing page (`Landing`)
    - `/signin`, `/signup` Public Authentication routes
-   - `/app` -> Redirects authenticated users to `/app/chat` (chat-first entry point using `ChatWorkspace`)
+   - `/app` -> Redirects authenticated users to `/legacy-ui` (primary workspace using `ClaudeCodeShell`; `/app/chat` permanently removed)
    - `/app/studios/*` Dedicated production studios (`dashboard`, `projects`, `projects/:projectId`, `script`, `dna`, `references`, `video`, `library`, `templates`, `queue`, `settings`, `admin`)
 2. **One Transforming Sidebar (`src/components/AppShell.tsx`):**
    - Full-viewport workspace shell (`flex h-dvh min-h-0 overflow-hidden bg-bg`).
@@ -69,6 +72,28 @@
 - **Shadows:** `xs`, `sm`, `md`, `lg` anchored in neutral `#262624` alpha opacity (`tailwind.config.js`)
 - **Z-index Scale:** `composer: 10`, `popover: 50`, `modal: 60`, `toast: 70` (keep AppShell drawer/headers aligned cleanly inside layout stacking contexts)
 
+### 3.4 Ultra-Deep Matte Black Workspace Palette (`src/claude-shell/theme.css`, `/legacy-ui`)
+
+| Token (`--cc-*`) | Value | Role |
+|---|---|---|
+| `--cc-page` | `#080808` | Primary matte-black workspace canvas |
+| `--cc-sidebar` | `#111111` | Sidebar background |
+| `--cc-card` | `#181818` | Elevated card & panel surfaces |
+| `--cc-card-hover` | `#202020` | Hover and selected surfaces |
+| `--cc-code-bg` | `#050505` | Code blocks & terminal canvas |
+| `--cc-input` | `#181818` | Input surfaces |
+| `--cc-composer-inner-bg` | `#111111` | Chat composer inner surface |
+| `--cc-text` | `#F5F5F5` | Headings and primary body text |
+| `--cc-muted` | `#A1A1AA` | Secondary labels and metadata |
+| `--cc-subtle` | `#737373` | Less prominent supporting text |
+| `--cc-border` | `#292929` | Default hairline borders |
+| `--cc-border-strong` | `#383838` | Focused and emphasized borders |
+| `--cc-accent` | `#D97757` | Primary terracotta accent |
+| `--cc-accent-hover` | `#E48666` | Terracotta hover state |
+| `--cc-accent-pressed` | `#C56546` | Terracotta pressed state |
+| `--cc-accent-subtle` | `rgba(217, 119, 87, 0.15)` | Subtle terracotta fill |
+| `--cc-accent-glow` | `rgba(217, 119, 87, 0.25)` | Restrained terracotta focus/accent glow |
+
 ---
 
 ## 4. Iconography, Branding, Motion & Accessibility
@@ -82,6 +107,46 @@
    - Focus & Overlays: Visible `:focus-visible` outlines (`2px solid #6244c5`), shared `useDialogA11y` focus movement, `Tab` focus trapping, `Escape` dismissal, and trigger focus restoration across `Modal`, `ConfirmDialog`, and mobile `AppShell` navigation drawer.
    - Interactive Semantics & Forms: Explicit `aria-current="page"` on active navigation links, `aria-expanded`/`aria-controls`/`Arrow` key support on `Dropdown` and `Tabs`, `aria-pressed` on `Segmented` and toggle lists, `Field`/`Input`/`Textarea`/`Select`/`Switch` automatic `id` and `aria-describedby` wiring, accessible status/error `Alert` and `ToastProvider` live regions, and non-blocking `ConfirmDialog` replacing `window.confirm()`.
    - Palette Contrast & Remaining Verification: Normal text and semantic `-ink` badge/alert tokens clear WCAG 2.2 AA (`>= 4.5:1`) and `Switch` off-track `control` `#8E8A84` clears `>= 3.0:1` UI component contrast in automated checks. Manual screen-reader / assistive-technology (NVDA, VoiceOver, JAWS) evaluation (`UX-003`) remains required prior to production sign-off.
+
+---
+
+## Iconography, Interaction States & Motion System
+
+### Official icon philosophy
+FRAMORA uses a minimal, outlined, lightweight SVG icon language (`src/components/Icons.tsx`) based on the owner's supplied visual references: monochrome by default, white on hover emphasis, and terracotta (`#D97757`) exclusively for active/selected states and primary actions.
+
+### Icon geometry
+- **Stroke caps & joins:** Rounded (`strokeLinecap="round"`, `strokeLinejoin="round"`).
+- **Default stroke width:** `1.75` (`1.7–1.9` range).
+- **Standard sizes (`ICON_SIZES`):** `xs: 14px`, `sm: 16px`, `md: 18px`, `lg: 20px`, `xl: 24px` inside consistent hit areas (`h-8 w-8` / `32px+`).
+- **Components:** `Icon`, `AnimatedIcon`, `IconContainer`, and `IconActionButton` in `src/components/Icons.tsx`.
+
+### Container variants
+1. **Minimal (`minimal`):** Transparent background, no permanent border — used for compact toolbar and sidebar collapse/expand controls.
+2. **Rounded-square (`square`):** `#111111` container, `#292929` border, `8px` radius — used for external-link, search, and action menu triggers.
+3. **Circular (`circle`):** `#111111` container, `#292929` border, full radius — used for layers and selected compact inspection/navigation controls.
+
+### Icon color tokens (`src/claude-shell/theme.css`)
+- **Default:** `--cc-icon: #B8B8B8` | Container `--cc-icon-container: #111111` | Border `--cc-border: #292929`
+- **Hover:** `--cc-icon-hover: #F5F5F5` | Container `--cc-icon-container-hover: #202020` | Border `--cc-border-strong: #383838`
+- **Active / Selected:** `--cc-icon-active: #D97757` | Container `--cc-icon-container-active: rgba(217, 119, 87, 0.15)` | Border `--cc-icon-border-active: rgba(217, 119, 87, 0.45)`
+
+### Animation specifications
+- **Timings:** Hover `180ms cubic-bezier(0.2, 0.8, 0.2, 1)`, press `100ms` (`scale(0.96)`), focus-visible `150ms ease-out`.
+- **Purposeful SVG motion:**
+  - `external`: arrow translates `(+1.5px, -1.5px)` on hover.
+  - `layers`: top/bottom layers shift vertically by `±1.5px` on hover.
+  - `search`: subtle `scale(1.06)` emphasis on hover.
+  - `close`: subtle `90deg` rotation on hover.
+  - `sidebar`: subtle `-1px` directional shift on hover.
+- **Reduced motion:** `@media (prefers-reduced-motion: reduce)` disables all non-essential icon transitions and transforms.
+
+### Accessibility
+- Interactive icons render as semantic `<button type="button">` (`IconActionButton`) with `aria-label`, optional `tooltip`, `aria-pressed` for toggles, `2px solid #D97757` `:focus-visible` outlines, and `disabled` opacity (`0.45`) without hover motion.
+
+### Design governance
+- **Main `ClaudeCodeShell` dark workspace (`/legacy-ui`):** Uses `--cc-icon*` tokens on `#080808` / `#111111` / `#181818`.
+- **Landing (`/`), Auth (`/signin`, `/signup`), and Studios (`/app/studios/*`):** Retain the light-only `#FAF9F6` + `#6244C5` violet token system; dark icon tokens must never leak onto light-only routes.
 
 ---
 

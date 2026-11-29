@@ -81,11 +81,16 @@ export const ClaudeCodeShell: React.FC = () => {
   // Theme state: defaults to dark mode
   const [theme, setTheme] = useState<ThemeMode>('dark');
 
-  // Synchronize theme to documentElement so CSS variables on :root and portaled elements update live
+  // Synchronize theme to documentElement so CSS variables on :root and portaled elements update live,
+  // and clean up on unmount so light-only routes (/, /signin, /signup, /app/studios/*) never inherit dark theme.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.classList.remove('claude-theme-dark', 'claude-theme-light');
     document.documentElement.classList.add(theme === 'dark' ? 'claude-theme-dark' : 'claude-theme-light');
+    return () => {
+      document.documentElement.removeAttribute('data-theme');
+      document.documentElement.classList.remove('claude-theme-dark', 'claude-theme-light');
+    };
   }, [theme]);
 
   // Sidebar & Right Panel toggle states

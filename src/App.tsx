@@ -1,9 +1,9 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import Landing from './pages/Landing';
 import { ForgotPassword, ResetPassword, SignIn, SignUp, VerifyEmail } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
-import ChatWorkspace from './pages/ChatWorkspace';
 import Projects from './pages/Projects';
 import ProjectWorkspace from './pages/ProjectWorkspace';
 import ScriptStudio from './pages/ScriptStudio';
@@ -18,6 +18,10 @@ import Templates from './pages/Templates';
 import { useAuth } from './lib/auth';
 import { Button, ButtonLink, Card, EmptyState, Skeleton } from './components/ui';
 import { Icon } from './components/Icons';
+
+const LegacyClaudeShell = lazy(() =>
+  import('./claude-shell/ClaudeCodeShell').then((m) => ({ default: m.ClaudeCodeShell })),
+);
 
 function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: boolean }) {
   const { user, loading } = useAuth();
@@ -46,7 +50,7 @@ function RequireAuth({ children, admin }: { children: React.ReactNode; admin?: b
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button onClick={() => history.back()}>Go back</Button>
-                <ButtonLink to="/app/chat" variant="primary">Back to workspace</ButtonLink>
+                <ButtonLink to="/legacy-ui" variant="primary">Back to workspace</ButtonLink>
               </div>
             }
           />
@@ -73,13 +77,23 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
-      <Route path="/code" element={<Navigate to="/app/chat" replace />} />
+      <Route path="/code" element={<Navigate to="/legacy-ui" replace />} />
       <Route path="/classic" element={<Navigate to="/" replace />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignUp />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route
+        path="/legacy-ui"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-bg text-sm text-muted">Loading legacy workspace…</div>}>
+              <LegacyClaudeShell />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
 
       {/* One authenticated application shell: chat is the default creative entry point. */}
       <Route
@@ -90,9 +104,8 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="/app/chat" replace />} />
-        <Route path="chat" element={<ChatWorkspace />} />
-        <Route path="code" element={<Navigate to="/app/chat" replace />} />
+        <Route index element={<Navigate to="/legacy-ui" replace />} />
+        <Route path="code" element={<Navigate to="/legacy-ui" replace />} />
 
         {/* Backward-compatible paths redirect to the canonical studio routes. */}
         {/* legacy aliases */}
@@ -135,7 +148,7 @@ export default function App() {
                 icon={<Icon.search size={18} />}
                 title="Page not found"
                 description="That route does not exist."
-                action={<ButtonLink to="/app/chat" variant="primary">Back to workspace</ButtonLink>}
+                action={<ButtonLink to="/legacy-ui" variant="primary">Back to workspace</ButtonLink>}
               />
             </Card>
           </main>

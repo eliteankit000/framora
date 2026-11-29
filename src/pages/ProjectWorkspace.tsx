@@ -64,7 +64,7 @@ export default function ProjectWorkspace() {
   if (error || !project) {
     return (
       <Card>
-        <EmptyState icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<ButtonLink to="/app/studios/projects">Back to projects</ButtonLink>} />
+        <EmptyState headingLevel="h1" icon={<Icon.alert size={18} />} title="Project not found" description={error ?? 'It may have been deleted, or it belongs to another account.'} action={<ButtonLink to="/app/studios/projects">Back to projects</ButtonLink>} />
       </Card>
     );
   }

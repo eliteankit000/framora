@@ -79,9 +79,10 @@ export default function Landing() {
       <section className="mx-auto max-w-6xl px-5 pt-16 pb-12 sm:pt-24">
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] text-muted">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Development build · local reference renderer · cloud rendering pending
-            </span>
+            <p className="inline-flex items-center gap-2 text-[12px] text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+              Development build · local reference renderer · cloud rendering pending
+            </p>
             <h1 className="mt-5 text-[38px] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[52px]">
               Where ideas
               <br />
@@ -236,9 +237,17 @@ export default function Landing() {
       </main>
 
       <footer className="border-t border-line py-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 text-[12px] text-muted sm:flex-row">
-          <Logo size={20} />
-          <span>Where Ideas Become Motion. · Controlled beta</span>
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 text-[12px] text-muted sm:flex-row">
+          <div className="flex items-center gap-3">
+            <Logo size={20} />
+            <span>Where Ideas Become Motion. · Controlled beta</span>
+          </div>
+          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5">
+            <a href="#how" className="hover:text-ink transition-colors">How it works</a>
+            <a href="#security" className="hover:text-ink transition-colors">Security</a>
+            <a href="#limits" className="hover:text-ink transition-colors">Honest limits</a>
+            <Link to={user ? '/app' : '/signin'} className="hover:text-ink transition-colors">{user ? 'Workspace' : 'Sign in'}</Link>
+          </nav>
         </div>
       </footer>
     </div>

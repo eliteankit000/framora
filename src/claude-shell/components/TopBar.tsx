@@ -16,6 +16,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { Session } from '../types';
+import { AnimatedIcon, IconActionButton } from '../../components/Icons';
 
 interface TopBarProps {
   session: Session;
@@ -85,14 +86,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Left: Sidebar toggle (if closed), Editable Video Title & Format Chip */}
       <div className="flex items-center gap-2.5 min-w-0">
         {!isSidebarOpen && (
-          <button
+          <IconActionButton
+            name="sidebar"
+            variant="minimal"
+            animation="sidebar"
+            label="Open sidebar"
+            tooltip="Open sidebar (Ctrl+B)"
             onClick={onToggleSidebar}
-            title="Open sidebar (Ctrl+B)"
-            aria-label="Open sidebar"
-            className="p-1.5 rounded-md text-[var(--cc-muted)] hover:text-[var(--cc-text)] hover:bg-[var(--cc-card)] transition-colors shrink-0 icon-float-hover"
-          >
-            <PanelLeft size={16} strokeWidth={1.75} />
-          </button>
+          />
         )}
 
         {/* Video project title with inline edit */}
@@ -177,12 +178,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Publish To Dropdown */}
         <div className="relative" ref={openInRef}>
           <button
+            type="button"
             onClick={() => setOpenInMenu(!openInMenu)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium hover:bg-[var(--cc-card)] border border-[var(--cc-border)] transition-colors text-[var(--cc-text)]"
+            className="framora-icon-btn framora-icon-container--square h-8 px-2.5 gap-1.5 text-[13px] font-medium"
           >
-            <ExternalLink size={13} strokeWidth={1.75} className="text-[var(--cc-muted)]" />
-            <span className="hidden md:inline">Publish to</span>
-            <ChevronDown size={11} strokeWidth={1.75} className="text-[var(--cc-muted)]" />
+            <AnimatedIcon name="external" size="xs" animation="external" />
+            <span className="hidden md:inline text-[var(--cc-text)]">Publish to</span>
+            <ChevronDown size={11} strokeWidth={1.75} />
           </button>
 
           {openInMenu && (
@@ -243,28 +245,24 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Toggle Right Inspection Panel Button */}
-        <button
+        <IconActionButton
+          name="layers"
+          variant="circle"
+          animation="layers"
+          active={isRightPanelOpen}
+          label="Toggle media inspection panel"
           onClick={onToggleRightPanel}
-          title="Toggle media inspection panel"
-          aria-label="Toggle media inspection panel"
-          className={`p-1.5 rounded-lg border transition-all duration-150 ${
-            isRightPanelOpen
-              ? 'bg-[var(--cc-accent-subtle)] border-[var(--cc-accent)] text-[var(--cc-accent)]'
-              : 'hover:bg-[var(--cc-card)] border-[var(--cc-border)] text-[var(--cc-muted)] hover:text-[var(--cc-text)]'
-          }`}
-        >
-          <Layers size={16} strokeWidth={1.75} />
-        </button>
+        />
 
         {/* More actions menu */}
         <div className="relative" ref={sessionMenuRef}>
-          <button
+          <IconActionButton
+            name="more"
+            variant="square"
+            size="sm"
+            label="Project actions"
             onClick={() => setSessionMenu(!sessionMenu)}
-            aria-label="Project actions"
-            className="p-1.5 rounded-lg hover:bg-[var(--cc-card)] border border-[var(--cc-border)] text-[var(--cc-muted)] hover:text-[var(--cc-text)] transition-colors"
-          >
-            <MoreHorizontal size={15} strokeWidth={1.75} />
-          </button>
+          />
 
           {sessionMenu && (
             <div

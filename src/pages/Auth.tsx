@@ -7,9 +7,9 @@ import { useAuth } from '../lib/auth';
 
 function resolvePostAuthTarget(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from;
-  if (typeof from !== 'string') return '/app/chat';
-  if (!from.startsWith('/') || from.startsWith('//') || from.startsWith('/\\') || from.includes('\\')) return '/app/chat';
-  if (from === '/signin' || from === '/signup' || from === '/forgot-password' || from === '/reset-password') return '/app/chat';
+  if (typeof from !== 'string') return '/legacy-ui';
+  if (!from.startsWith('/') || from.startsWith('//') || from.startsWith('/\\') || from.includes('\\')) return '/legacy-ui';
+  if (from === '/signin' || from === '/signup' || from === '/forgot-password' || from === '/reset-password') return '/legacy-ui';
   return from;
 }
 
@@ -175,13 +175,13 @@ export function SignUp() {
         <p className="mt-1 text-[13.5px] text-muted">Controlled beta. Free quotas, no card required.</p>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <Field label="Display name">
-            <Input value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="Maya Iyer" required minLength={2} />
+            <Input autoComplete="name" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="Maya Iyer" required minLength={2} />
           </Field>
           <Field label="Work email">
-            <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@studio.com" required />
+            <Input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@studio.com" required />
           </Field>
           <Field label="Password" hint="At least 10 characters. Breached-password screening is enabled where the auth provider supports it.">
-            <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••••" required minLength={10} />
+            <Input type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••••" required minLength={10} />
           </Field>
           <div>
             <div className="flex gap-1" aria-hidden="true">
@@ -194,7 +194,7 @@ export function SignUp() {
             </p>
           </div>
           <Field label="Confirm password">
-            <Input type="password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} placeholder="••••••••••" required />
+            <Input type="password" autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} placeholder="••••••••••" required />
           </Field>
           {error && <Alert tone="danger">{error}</Alert>}
           <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>Create workspace</Button>
@@ -368,7 +368,7 @@ export function VerifyEmail() {
           {status === 'verified' ? (
             <>
               <Alert tone="success" title="Email verified">Your email address is confirmed.</Alert>
-              <ButtonLink to={user ? '/app/chat' : '/signin'} variant="primary" size="lg" className="w-full">
+              <ButtonLink to={user ? '/legacy-ui' : '/signin'} variant="primary" size="lg" className="w-full">
                 {user ? 'Open workspace' : 'Sign in'}
               </ButtonLink>
             </>

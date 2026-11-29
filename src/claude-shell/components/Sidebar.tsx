@@ -21,6 +21,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { FramoraLogo } from './Logo';
+import { AnimatedIcon, IconActionButton } from '../../components/Icons';
 import { Session, SessionFilter, UserProfile, ThemeMode } from '../types';
 
 interface SidebarProps {
@@ -129,14 +130,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Top Header */}
         <div className="h-12 px-3.5 flex items-center justify-between claude-hairline-b shrink-0">
           <FramoraLogo size={22} />
-          <button
+          <IconActionButton
+            name="sidebar"
+            variant="minimal"
+            animation="sidebar"
+            label="Collapse sidebar"
+            tooltip="Collapse sidebar (Ctrl+B)"
             onClick={onToggle}
-            title="Collapse sidebar (Ctrl+B)"
-            aria-label="Collapse sidebar"
-            className="p-1.5 rounded-md text-[var(--cc-muted)] hover:text-[var(--cc-text)] hover:bg-[var(--cc-card)] transition-colors icon-float-hover"
-          >
-            <PanelLeftClose size={16} strokeWidth={1.75} />
-          </button>
+          />
         </div>
 
         {/* Primary Action & Search */}
@@ -166,11 +167,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Search your videos */}
           <div className="relative">
-            <Search
-              size={13}
-              strokeWidth={1.75}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cc-muted)]"
-            />
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cc-icon)]">
+              <AnimatedIcon name="search" size="xs" animation="search" />
+            </span>
             <input
               type="text"
               value={searchQuery}

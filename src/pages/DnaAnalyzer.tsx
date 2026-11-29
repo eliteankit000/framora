@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icons';
 import {
   Alert, AnchorButton, Badge, Button, Card, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Skeleton, Textarea, cx, useToast,
@@ -26,10 +26,11 @@ export default function DnaAnalyzer() {
   const [confirmDelete, setConfirmDelete] = useState<Collection | null>(null);
   const [filter, setFilter] = useState('all');
 
-  const ensureActive = () => {
-    if (!activeId && list.data?.collections.length) setActiveId(list.data.collections[0].id);
-  };
-  if (list.data && !activeId && list.data.collections.length) setActiveId(list.data.collections[0].id);
+  useEffect(() => {
+    if (list.data && !activeId && list.data.collections.length) {
+      setActiveId(list.data.collections[0].id);
+    }
+  }, [list.data, activeId]);
 
   const analyze = async () => {
     if (!activeId) return;

@@ -12,7 +12,7 @@ type RecentProject = { id: string; name: string; updated_at: string };
 
 /** Primary navigation destinations */
 const PRIMARY_NAV = [
-  { to: '/app/chat',                  label: 'New Chat',  icon: 'sparkles', end: true },
+  { to: '/legacy-ui',                 label: 'New Chat',  icon: 'sparkles', end: true },
   { to: '/app/studios/projects',      label: 'Projects',  icon: 'folder',   end: false },
   { to: '/app/studios/templates',     label: 'Templates', icon: 'image',    end: false },
 ] as const;
@@ -140,7 +140,7 @@ export default function AppShell() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const isChat = location.pathname === '/app' || location.pathname === '/app/chat';
+  const isChat = location.pathname === '/app' || location.pathname === '/legacy-ui';
   const activeProjectId = params.get('project') ?? routeProjectId ?? '';
   const drawerRef = useRef<HTMLElement>(null);
   const mainPaneRef = useRef<HTMLDivElement>(null);
@@ -272,7 +272,7 @@ export default function AppShell() {
         >
           {/* Brand Logo */}
           <Link
-            to="/app/chat"
+            to="/legacy-ui"
             onClick={onNav}
             aria-label="FRAMORA home"
             title="FRAMORA"
@@ -328,8 +328,8 @@ export default function AppShell() {
           {PRIMARY_NAV.map(item => {
             const isActive =
               location.pathname === item.to ||
-              (item.to !== '/app/chat' && location.pathname.startsWith(`${item.to}/`)) ||
-              (item.to === '/app/chat' && location.pathname === '/app');
+              (item.to !== '/legacy-ui' && location.pathname.startsWith(`${item.to}/`)) ||
+              (item.to === '/legacy-ui' && location.pathname === '/app');
             return (
               <NavItem
                 key={item.to}
@@ -365,9 +365,9 @@ export default function AppShell() {
             {recent.loading ? (
               <div className="space-y-1 py-1">
                 {[72, 56, 64].map(w => (
-                  <div key={w} className="flex h-8 animate-pulse items-center gap-2 rounded-lg px-2">
-                    <div className="h-3.5 w-3.5 rounded bg-line" />
-                    <div className="h-3 rounded bg-line" style={{ width: `${w}%` }} />
+                  <div key={w} className="flex h-8 items-center gap-2 rounded-lg px-2" aria-hidden="true">
+                    <Skeleton className="h-3.5 w-3.5 rounded" />
+                    <Skeleton className="h-3 rounded" />
                   </div>
                 ))}
               </div>
@@ -407,7 +407,7 @@ export default function AppShell() {
                       {expanded && (
                         <div id={`proj-${project.id}`} className="ml-4 border-l border-line/70 pl-2 py-0.5 space-y-0.5">
                           <Link
-                            to={`/app/chat?project=${encodeURIComponent(project.id)}`}
+                            to={`/legacy-ui?project=${encodeURIComponent(project.id)}`}
                             onClick={onNav}
                             aria-current={chatSelected ? 'page' : undefined}
                             className={cx(
@@ -453,7 +453,7 @@ export default function AppShell() {
                   return (
                     <Link
                       key={project.id}
-                      to={`/app/chat?project=${encodeURIComponent(project.id)}`}
+                      to={`/legacy-ui?project=${encodeURIComponent(project.id)}`}
                       onClick={onNav}
                       aria-current={selected ? 'page' : undefined}
                       title={project.name}
@@ -711,7 +711,7 @@ export default function AppShell() {
               <span className="truncate text-[14px] font-semibold text-ink">{pageTitle}</span>
             </div>
             <Link
-              to="/app/chat"
+              to="/legacy-ui"
               className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted shadow-xs transition-colors hover:bg-hover hover:text-ink"
             >
               <Icon.sparkles size={13} />
@@ -786,13 +786,13 @@ export default function AppShell() {
             <div className="space-y-4">
               {searchResults.projects.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Projects</h3>
+                  <h3 className="mb-1.5 text-[12px] font-medium text-muted">Projects</h3>
                   <div className="space-y-1">
                     {searchResults.projects.map((item) => (
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => { setSearchOpen(false); navigate(`/app/chat?project=${encodeURIComponent(item.id)}`); }}
+                        onClick={() => { setSearchOpen(false); navigate(`/legacy-ui?project=${encodeURIComponent(item.id)}`); }}
                         className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
                       >
                         <div className="min-w-0">
@@ -808,7 +808,7 @@ export default function AppShell() {
 
               {searchResults.conversations.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Conversations</h3>
+                  <h3 className="mb-1.5 text-[12px] font-medium text-muted">Conversations</h3>
                   <div className="space-y-1">
                     {searchResults.conversations.map((item) => (
                       <button
@@ -816,7 +816,7 @@ export default function AppShell() {
                         type="button"
                         onClick={() => {
                           setSearchOpen(false);
-                          navigate(`/app/chat?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.id)}`);
+                          navigate(`/legacy-ui?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.id)}`);
                         }}
                         className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
                       >
@@ -833,7 +833,7 @@ export default function AppShell() {
 
               {searchResults.messages.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Messages</h3>
+                  <h3 className="mb-1.5 text-[12px] font-medium text-muted">Messages</h3>
                   <div className="space-y-1">
                     {searchResults.messages.map((item) => (
                       <button
@@ -841,7 +841,7 @@ export default function AppShell() {
                         type="button"
                         onClick={() => {
                           setSearchOpen(false);
-                          navigate(`/app/chat?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.conversationId)}`);
+                          navigate(`/legacy-ui?project=${encodeURIComponent(item.projectId)}&conversation=${encodeURIComponent(item.conversationId)}`);
                         }}
                         className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:bg-hover"
                       >

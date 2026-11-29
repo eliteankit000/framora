@@ -392,7 +392,7 @@ export function Switch({ checked, onChange, label, id }: { checked: boolean; onC
       onClick={() => onChange(!checked)}
       className={cx('relative h-5 w-9 rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1', checked ? 'bg-accent' : 'bg-control')}
     >
-      <span aria-hidden="true" className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-all motion-reduce:transition-none', checked ? 'left-[18px]' : 'left-0.5')} />
+      <span aria-hidden="true" className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-[left] duration-150 ease-out motion-reduce:transition-none', checked ? 'left-[18px]' : 'left-0.5')} />
     </button>
   );
 }
@@ -482,7 +482,7 @@ export function Progress({ value, className, tone = 'accent', indeterminate, lab
     >
       <div
         className={cx('h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none', tones[tone], indeterminate && 'animate-pulse motion-reduce:animate-none')}
-        style={{ width: `${Math.max(2, clamped)}%` }}
+        style={{ width: clamped === 0 ? '0%' : `${Math.max(2, clamped)}%` }}
       />
     </div>
   );
@@ -594,7 +594,7 @@ export function Segmented<T extends string>({ options, value, onChange, size = '
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            'rounded-sm font-medium transition-all motion-reduce:transition-none',
+            'rounded-sm font-medium transition-[background-color,color,box-shadow] duration-150 motion-reduce:transition-none',
             size === 'sm' ? 'px-2 h-6 text-[12px]' : 'px-2.5 h-7 text-[12.5px]',
             value === o.id ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink',
           )}

@@ -93,7 +93,7 @@ export default function Settings() {
           {tab === 'profile' && (
             <Card className="p-5">
               <div className="flex items-center gap-3">
-                <Avatar name={profile.displayName || 'V'} color={profile.avatarColor} size={52} />
+                <Avatar name={profile.displayName || 'F'} color={profile.avatarColor} size={52} />
                 <div>
                   <div className="text-[15px] font-semibold">{profile.displayName}</div>
                   <div className="text-[12.5px] text-muted">{user?.email}</div>

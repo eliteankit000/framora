@@ -189,6 +189,49 @@ function validateTokenFoundation() {
     }
   }
 
+  // 2b. Validate owner-approved ultra-deep matte-black tokens in src/claude-shell/theme.css
+  const legacyThemePath = path.join(LEGACY_SHELL_DIR, 'theme.css');
+  if (fs.existsSync(legacyThemePath)) {
+    const legacyTheme = fs.readFileSync(legacyThemePath, 'utf8');
+    const requiredCcTokens = [
+      ['--cc-page', '#080808'],
+      ['--cc-sidebar', '#111111'],
+      ['--cc-card', '#181818'],
+      ['--cc-card-hover', '#202020'],
+      ['--cc-code-bg', '#050505'],
+      ['--cc-border', '#292929'],
+      ['--cc-border-strong', '#383838'],
+      ['--cc-text', '#F5F5F5'],
+      ['--cc-muted', '#A1A1AA'],
+      ['--cc-subtle', '#737373'],
+      ['--cc-accent', '#D97757'],
+      ['--cc-icon', '#B8B8B8'],
+      ['--cc-icon-hover', '#F5F5F5'],
+      ['--cc-icon-active', '#D97757'],
+      ['--cc-icon-container', '#111111'],
+      ['--cc-icon-container-hover', '#202020'],
+    ];
+    for (const [token, hex] of requiredCcTokens) {
+      const re = new RegExp(`${token}:\\s*${hex}`, 'i');
+      if (!re.test(legacyTheme)) {
+        findings.push({
+          file: 'src/claude-shell/theme.css',
+          line: 1,
+          rule: 'rule-matte-black-tokens',
+          message: `src/claude-shell/theme.css must declare ${token}: ${hex} per owner-approved CONF-001 resolution.`,
+        });
+      }
+    }
+    if (!/prefers-reduced-motion:\s*reduce/i.test(legacyTheme)) {
+      findings.push({
+        file: 'src/claude-shell/theme.css',
+        line: 1,
+        rule: 'rule-reduced-motion',
+        message: 'src/claude-shell/theme.css must respect `@media (prefers-reduced-motion: reduce)` for icon animations.',
+      });
+    }
+  }
+
   // 3. Validate index.html light-only meta and no dark theme-color
   const htmlPath = path.join(ROOT_DIR, 'index.html');
   if (!fs.existsSync(htmlPath)) {
@@ -243,8 +286,13 @@ function checkActiveFile(filePath) {
     }
 
     // 2. Dark mode / unmounted shell leakage in active src/
+    const isApprovedLegacyRouteImport =
+      relPath === 'src/App.tsx' &&
+      line.includes('./claude-shell/ClaudeCodeShell') &&
+      /\bClaudeCodeShell\b/.test(line);
     for (const pat of DARK_THEME_PATTERNS) {
       if (pat.re.test(line)) {
+        if (isApprovedLegacyRouteImport && pat.desc.includes('ClaudeCodeShell')) continue;
         violations.push({
           line: lineNum,
           rule: 'rule-no-dark-mode',

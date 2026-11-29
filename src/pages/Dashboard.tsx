@@ -21,8 +21,6 @@ export default function Dashboard() {
   const { data, loading, error, reload } = useApi<Dash>('/api/dashboard');
   const usageApi = useApi<any>('/api/usage');
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const activeJobs = (data?.jobs ?? []).filter((j) => !['completed', 'failed', 'cancelled'].includes(j.status));
   const usageRows = data?.usage ?? usageApi.data?.usage ?? [];
   const renderMinutesEntry = usageRows.find((u: any) => u.kind === 'render_minutes');
@@ -32,7 +30,7 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader
-        title={`${greeting}, ${user?.displayName?.split(' ')[0] ?? 'there'}`}
+        title={user?.displayName ? `Studio Overview · ${user.displayName.split(' ')[0]}` : 'Studio Overview'}
         description="Everything held to the same standard: measured, labelled, and visible."
         actions={
           <>

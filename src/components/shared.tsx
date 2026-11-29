@@ -119,7 +119,7 @@ export function MediaPlayer({ src, poster, className, label }: { src: string; po
           aria-label="Play preview"
           className="absolute inset-0 flex items-center justify-center"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-ink shadow-md transition-transform group-hover:scale-105">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-ink shadow-md transition-colors group-hover:bg-white">
             <Icon.play size={17} />
           </span>
         </button>

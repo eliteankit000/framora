@@ -53,7 +53,7 @@ export default function RenderQueue() {
             <Card><EmptyState icon={<Icon.list size={18} />} title="No render jobs" description="Start a storyboard in Video Studio to create a job." action={<ButtonLink to="/app/studios/video" size="sm" variant="primary">Open Video Studio</ButtonLink>} /></Card>
           ) : (
             <Card className="overflow-hidden">
-              <Table head={['Project', 'Status', 'Progress', 'Created', '']}>
+              <Table head={['Project', 'Status', 'Progress', 'Created', <span key="actions" className="sr-only">Actions</span>]}>
                 {jobs.map((j) => (
                   <Tr key={j.id} className={cx(jobId === j.id && 'bg-accentsoft/30')} onClick={() => setParams({ job: j.id })}>
                     <Td>

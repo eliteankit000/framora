@@ -1,16 +1,31 @@
-import type { SVGProps } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, SVGProps } from 'react';
 
-type P = SVGProps<SVGSVGElement> & { size?: number };
+export const ICON_SIZES = {
+  xs: 14,
+  sm: 16,
+  md: 18,
+  lg: 20,
+  xl: 24,
+} as const;
 
-function Svg({ size = 18, children, ...rest }: P & { children: React.ReactNode }) {
+export type IconSize = keyof typeof ICON_SIZES | number;
+
+function resolveIconSize(size: IconSize = 'md'): number {
+  return typeof size === 'number' ? size : ICON_SIZES[size];
+}
+
+type P = SVGProps<SVGSVGElement> & { size?: IconSize };
+
+function Svg({ size = 18, strokeWidth = 1.75, children, ...rest }: P & { children: ReactNode }) {
+  const px = resolveIconSize(size);
   return (
     <svg
-      width={size}
-      height={size}
+      width={px}
+      height={px}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -51,14 +66,28 @@ export const Icon = {
   clock: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Svg>,
   sparkles: (p: P) => <Svg {...p}><path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6L12 4Z" /><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" /></Svg>,
   lock: (p: P) => <Svg {...p}><rect x="4.5" y="10.5" width="15" height="10" rx="2.2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></Svg>,
-  external: (p: P) => <Svg {...p}><path d="M14 4h6v6" /><path d="M20 4 11 13" /><path d="M18 14v4.5A2.5 2.5 0 0 1 15.5 21h-9A2.5 2.5 0 0 1 4 18.5v-9A2.5 2.5 0 0 1 6.5 7H11" /></Svg>,
+  external: (p: P) => (
+    <Svg {...p}>
+      <path d="M18 14v4.5A2.5 2.5 0 0 1 15.5 21h-9A2.5 2.5 0 0 1 4 18.5v-9A2.5 2.5 0 0 1 6.5 7H11" />
+      <g className="framora-svg-arrow">
+        <path d="M14 4h6v6" />
+        <path d="M20 4 11 13" />
+      </g>
+    </Svg>
+  ),
   menu: (p: P) => <Svg {...p}><path d="M4 7h16M4 12h16M4 17h16" /></Svg>,
   arrowRight: (p: P) => <Svg {...p}><path d="M4 12h15" /><path d="m13 6 6 6-6 6" /></Svg>,
   arrowLeft: (p: P) => <Svg {...p}><path d="M20 12H5" /><path d="m11 18-6-6 6-6" /></Svg>,
   dot: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" /></Svg>,
   user: (p: P) => <Svg {...p}><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c1.2-3.5 4-5.2 7.5-5.2s6.3 1.7 7.5 5.2" /></Svg>,
   logout: (p: P) => <Svg {...p}><path d="M15 4h3.5A2.5 2.5 0 0 1 21 6.5v11A2.5 2.5 0 0 1 18.5 20H15" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h9" /></Svg>,
-  layers: (p: P) => <Svg {...p}><path d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z" /><path d="m4 12.5 8 4.3 8-4.3" /><path d="m4 17 8 4.3 8-4.3" /></Svg>,
+  layers: (p: P) => (
+    <Svg {...p}>
+      <path className="framora-svg-layer-top" d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z" />
+      <path d="m4 12.5 8 4.3 8-4.3" />
+      <path className="framora-svg-layer-bottom" d="m4 17 8 4.3 8-4.3" />
+    </Svg>
+  ),
   waveform: (p: P) => <Svg {...p}><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" /></Svg>,
   target: (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></Svg>,
   layers2: (p: P) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M3 9h18M9 21V9" /></Svg>,
@@ -77,3 +106,93 @@ export const Icon = {
 };
 
 export type IconName = keyof typeof Icon;
+export type IconContainerVariant = 'minimal' | 'square' | 'circle';
+export type IconAnimation = 'none' | 'external' | 'layers' | 'search' | 'close' | 'sidebar';
+
+const ANIMATION_CLASS: Record<IconAnimation, string> = {
+  none: '',
+  external: 'framora-anim-external',
+  layers: 'framora-anim-layers',
+  search: 'framora-anim-search',
+  close: 'framora-anim-close',
+  sidebar: 'framora-anim-sidebar',
+};
+
+export function AnimatedIcon({
+  name,
+  size = 'sm',
+  strokeWidth = 1.75,
+  animation = 'none',
+  className = '',
+}: {
+  name: IconName;
+  size?: IconSize;
+  strokeWidth?: number;
+  animation?: IconAnimation;
+  className?: string;
+}) {
+  const Glyph = Icon[name];
+  return (
+    <span className={`inline-flex items-center justify-center ${ANIMATION_CLASS[animation]} ${className}`.trim()} aria-hidden="true">
+      <Glyph size={size} strokeWidth={strokeWidth} />
+    </span>
+  );
+}
+
+export function IconContainer({
+  variant = 'square',
+  active = false,
+  className = '',
+  children,
+}: {
+  variant?: IconContainerVariant;
+  active?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      data-active={active ? 'true' : undefined}
+      className={`inline-flex items-center justify-center framora-icon-container--${variant} ${className}`.trim()}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function IconActionButton({
+  name,
+  label,
+  tooltip,
+  size = 'sm',
+  strokeWidth = 1.75,
+  variant = 'minimal',
+  active = false,
+  animation = 'none',
+  className = '',
+  type = 'button',
+  ...rest
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+  name: IconName;
+  label: string;
+  tooltip?: string;
+  size?: IconSize;
+  strokeWidth?: number;
+  variant?: IconContainerVariant;
+  active?: boolean;
+  animation?: IconAnimation;
+}) {
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      aria-pressed={active || undefined}
+      title={tooltip ?? label}
+      data-active={active ? 'true' : undefined}
+      className={`framora-icon-btn framora-icon-container--${variant} h-8 w-8 shrink-0 ${className}`.trim()}
+      {...rest}
+    >
+      <AnimatedIcon name={name} size={size} strokeWidth={strokeWidth} animation={animation} />
+    </button>
+  );
+}

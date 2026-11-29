@@ -183,8 +183,8 @@ async function runComponentTests() {
   const composerTsx = fs.readFileSync(path.resolve('src/claude-shell/components/Composer.tsx'), 'utf-8');
 
   // Check 1: :root defines --cc-* tokens globally for portals
-  const rootDefinesCard = /:root[^{]*\{[^}]*--cc-card:\s*#30302E/s.test(themeCss);
-  check(':root declares dark --cc-card token globally (#30302E)', rootDefinesCard);
+  const rootDefinesCard = /:root[^{]*\{[^}]*--cc-card:\s*#181818/s.test(themeCss);
+  check(':root declares dark --cc-card token globally (#181818)', rootDefinesCard);
 
   const lightDefinesCard = /:root\[data-theme="light"\][^{]*\{[^}]*--cc-card:\s*#FFFFFF/s.test(themeCss);
   check(':root[data-theme="light"] declares light --cc-card token globally (#FFFFFF)', lightDefinesCard);
