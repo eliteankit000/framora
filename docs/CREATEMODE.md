@@ -27,16 +27,16 @@ Create Mode is an explicitly selected production capability inside FRAMORA's Com
 Product owners, UX/UI designers, frontend and backend engineers, AI engineers, database engineers, media/rendering engineers, security specialists, QA, DevSecOps and operations.
 
 ## 1.4 Related repository documents
-- `README.md` — current product summary, actual stack and security hold.
-- `AGENTS.md` — coding-agent constraints and continuity.
-- `docs/BRAND_NAMING_DECISION.md` — official FRAMORA name and compatibility boundaries.
-- `DESIGN.md` — active visual design governance.
-- `PRD.md` and `FEATURES.md` — product-level requirements (where present in the repository).
-- `docs/architecture/SYSTEM_DESIGN.md` — evidence-based current and target architecture.
-- `docs/ai/AI_PROVIDER_SPEC.md` — provider gateway and AI governance.
-- `docs/video/VIDEO_PIPELINE_AND_RENDERER_SPEC.md` — pipeline and renderer contract.
-- `docs/SECURITY.md` and `docs/DEVELOPMENT_PROGRESS.md` — security requirements and current blockers.
-- `docs/api/API_SPEC.md` and `docs/database/DATABASE_SCHEMA.md` — API and data contracts (where present).
+- `../README.md` — current product summary, actual stack and security hold.
+- `../AGENTS.md` — coding-agent constraints and continuity.
+- `BRAND_NAMING_DECISION.md` — official FRAMORA name and compatibility boundaries.
+- `../DESIGN.md` — active visual design governance.
+- `../PRD.md` and `../FEATURES.md` — product-level requirements (where present in the repository).
+- `architecture/SYSTEM_DESIGN.md` — evidence-based current and target architecture.
+- `ai/AI_PROVIDER_SPEC.md` — provider gateway and AI governance.
+- `video/VIDEO_PIPELINE_AND_RENDERER_SPEC.md` — pipeline and renderer contract.
+- `SECURITY.md` and `DEVELOPMENT_PROGRESS.md` — security requirements and current blockers.
+- `api/API_SPEC.md` and `database/DATABASE_SCHEMA.md` — API and data contracts (where present).
 
 ## 1.5 Terminology
 - **General Chat:** standard conversational assistance without Create Mode production orchestration.
@@ -108,7 +108,7 @@ The repository's target architecture discusses managed PostgreSQL (Supabase is a
 | Production | Repository documents a production security hold | Do not deploy or launch until current security and operational gates pass |
 
 ## 3.3 Design-system reconciliation
-The supplied Create Mode specification includes a light-only UI direction. The current repository's active `DESIGN.md` records a later owner-approved dual-surface decision: the primary `ClaudeCodeShell` workspace at `/legacy-ui` uses its isolated dark workspace palette, while landing, authentication and studio routes remain light-only with the approved violet accent. Global dark mode is prohibited. The implementation team must follow the active `DESIGN.md` for actual routes and components and must not leak theme tokens across surfaces. If Create Mode is moved to a different route/surface, the route-level design decision must be confirmed rather than inferred.
+The supplied Create Mode specification includes a light-only UI direction. The current repository's active `../DESIGN.md` records a later owner-approved dual-surface decision: the primary `ClaudeCodeShell` workspace at `/legacy-ui` uses its isolated dark workspace palette, while landing, authentication and studio routes remain light-only with the approved violet accent. Global dark mode is prohibited. The implementation team must follow the active `../DESIGN.md` for actual routes and components and must not leak theme tokens across surfaces. If Create Mode is moved to a different route/surface, the route-level design decision must be confirmed rather than inferred.
 
 ## 3.4 AI and renderer boundary
 The AI provider specification permits text reasoning and structured planning through server-side adapters. Create Mode's OpenAI script-generation requirement must use the approved provider gateway and validated schemas. Voice generation must use an approved ElevenLabs adapter if configured. No model may generate final video frames or submit arbitrary shell commands. Renderer selection, licensing, compatibility, package provenance and runtime verification remain separate gates.
@@ -136,6 +136,38 @@ A document entry, static inspection, mock response or successful unit fixture do
 ---
 
 # SECTION 4 — CREATE MODE: CORE EXPERIENCE
+
+## 4.0 End-to-End User Journey
+
+The following is the default end-to-end production path, not a forced wizard. Users may enter at any supported stage when its required inputs and dependencies already exist.
+
+```mermaid
+flowchart TD
+    A[Niche and audience] --> B[Brand data intake]
+    B --> C[Brand profile and approval]
+    C --> D[Research and evidence]
+    D --> E[Idea selection]
+    E --> F[Writing style]
+    F --> G[Script generation]
+    G --> H[Script QA and editing]
+    H --> I[Script approval]
+    I --> J[Voiceover production]
+    J --> K[Voiceover QA and approval]
+    K --> L[Visual reference analysis]
+    L --> M[Storyboard generation and editing]
+    M --> N[Storyboard approval]
+    N --> O[Production graph compilation]
+    O --> P[Explicit render-plan approval]
+    P --> Q[Cloud rendering]
+    Q --> R[Live monitoring and preview]
+    R --> S[Timeline editing and selective rerender]
+    S --> T[Final QA]
+    T --> U[Platform adaptation and export]
+    V[Any supported stage] -. authorized context and dependencies .-> G
+    V -. authorized context and dependencies .-> L
+    V -. authorized context and dependencies .-> S
+```
+
 
 ## 1.1 What Is Create Mode?
 
