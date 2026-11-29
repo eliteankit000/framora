@@ -27,16 +27,16 @@ Create Mode is an explicitly selected production capability inside FRAMORA's Com
 Product owners, UX/UI designers, frontend and backend engineers, AI engineers, database engineers, media/rendering engineers, security specialists, QA, DevSecOps and operations.
 
 ## 1.4 Related repository documents
-- `../README.md` — current product summary, actual stack and security hold.
-- `../AGENTS.md` — coding-agent constraints and continuity.
-- `BRAND_NAMING_DECISION.md` — official FRAMORA name and compatibility boundaries.
-- `../DESIGN.md` — active visual design governance.
-- `../PRD.md` and `../FEATURES.md` — product-level requirements (where present in the repository).
-- `architecture/SYSTEM_DESIGN.md` — evidence-based current and target architecture.
-- `ai/AI_PROVIDER_SPEC.md` — provider gateway and AI governance.
-- `video/VIDEO_PIPELINE_AND_RENDERER_SPEC.md` — pipeline and renderer contract.
-- `SECURITY.md` and `DEVELOPMENT_PROGRESS.md` — security requirements and current blockers.
-- `api/API_SPEC.md` and `database/DATABASE_SCHEMA.md` — API and data contracts (where present).
+- [README](../README.md) — current product summary, actual stack and security hold.
+- [AGENTS](../AGENTS.md) — coding-agent constraints and continuity.
+- [Brand naming decision](BRAND_NAMING_DECISION.md) — official FRAMORA name and compatibility boundaries.
+- [Design rulebook](../DESIGN.md) — active visual design governance.
+- [PRD](../PRD.md) and [Features](../FEATURES.md) — product-level requirements.
+- [System design](architecture/SYSTEM_DESIGN.md) — evidence-based current and target architecture.
+- [AI provider specification](ai/AI_PROVIDER_SPEC.md) — provider gateway and AI governance.
+- [Video pipeline specification](video/VIDEO_PIPELINE_AND_RENDERER_SPEC.md) — pipeline and renderer contract.
+- [Security specification](SECURITY.md) and [Development progress](DEVELOPMENT_PROGRESS.md) — security requirements and current blockers.
+- [API specification](api/API_SPEC.md) and [Database schema](database/DATABASE_SCHEMA.md) — API and data contracts.
 
 ## 1.5 Terminology
 - **General Chat:** standard conversational assistance without Create Mode production orchestration.
