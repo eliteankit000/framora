@@ -110,7 +110,7 @@ export type ReferenceProfileJson = {
   dimensions: Record<string, { label: string; status: string; attributes: AnalyzedAttribute[] }>;
   /** Legacy field retained for previously stored profiles; this is a sampling-coverage heuristic, not calibrated confidence. */
   confidence: number;
-  evidenceCoverage: number;
+  sampleCountScore: number;
   confidenceInterpretation: string;
   limitations: string[];
   generatedAt: string;
@@ -321,7 +321,7 @@ export async function analyzeReferenceAsset(input: {
   const framesAnalyzed = frames.length;
 
   // Legacy "confidence" is retained for stored-profile compatibility. It is a coverage heuristic, not calibrated accuracy.
-  const evidenceCoverage = Number(Math.min(0.9, 0.45 + framesAnalyzed * 0.03).toFixed(2));
+  const sampleCountScore = Number(Math.min(0.9, 0.45 + framesAnalyzed * 0.03).toFixed(2));
   const selected = input.dimensions.length
     ? input.dimensions
     : REFERENCE_DIMENSIONS.map((dimension) => dimension.key as DimensionKey);
@@ -339,40 +339,40 @@ export async function analyzeReferenceAsset(input: {
   const measuredStatus = input.kind === 'reference_video' ? 'measured' : 'unavailable';
 
   push('palette', [
-    { attribute: 'Dominant palette', value: metrics.palette.slice(0, 5).map((item: any) => item.hex).join(', '), evidence: framesAnalyzed + ' sampled frame(s), median-cut quantization.', confidence: evidenceCoverage, status: 'measured', enabled: true },
-    { attribute: 'Tonal balance', value: metrics.tone + ' (mean luma ' + (metrics.brightness.mean * 100).toFixed(0) + '%)', evidence: 'Luma mean across sampled frames.', confidence: evidenceCoverage, status: 'measured', enabled: true },
-    { attribute: 'Saturation', value: metrics.saturation.mean > 0.45 ? 'Vivid, high-chroma' : metrics.saturation.mean > 0.22 ? 'Balanced, natural' : 'Muted, desaturated', evidence: 'Mean sampled HSV saturation ' + (metrics.saturation.mean * 100).toFixed(0) + '%.', confidence: evidenceCoverage, status: 'measured', enabled: true },
+    { attribute: 'Dominant palette', value: metrics.palette.slice(0, 5).map((item: any) => item.hex).join(', '), evidence: framesAnalyzed + ' sampled frame(s), median-cut quantization.', confidence: sampleCountScore, status: 'measured', enabled: true },
+    { attribute: 'Tonal balance', value: metrics.tone + ' (mean luma ' + (metrics.brightness.mean * 100).toFixed(0) + '%)', evidence: 'Luma mean across sampled frames.', confidence: sampleCountScore, status: 'measured', enabled: true },
+    { attribute: 'Saturation', value: metrics.saturation.mean > 0.45 ? 'Vivid, high-chroma' : metrics.saturation.mean > 0.22 ? 'Balanced, natural' : 'Muted, desaturated', evidence: 'Mean sampled HSV saturation ' + (metrics.saturation.mean * 100).toFixed(0) + '%.', confidence: sampleCountScore, status: 'measured', enabled: true },
   ]);
 
   push('lighting', [
-    { attribute: 'Tonal contrast', value: metrics.contrast.mean > 0.28 ? 'High' : metrics.contrast.mean > 0.16 ? 'Medium' : 'Low', evidence: 'Luma standard deviation ' + (metrics.contrast.mean * 100).toFixed(0) + '%. Directional lighting is not inferred.', confidence: evidenceCoverage, status: 'measured', enabled: true },
+    { attribute: 'Tonal contrast', value: metrics.contrast.mean > 0.28 ? 'High' : metrics.contrast.mean > 0.16 ? 'Medium' : 'Low', evidence: 'Luma standard deviation ' + (metrics.contrast.mean * 100).toFixed(0) + '%. Directional lighting is not inferred.', confidence: sampleCountScore, status: 'measured', enabled: true },
     { attribute: 'Lighting direction', value: 'Needs visual review', evidence: 'Pixel statistics do not establish key-light direction or softness.', confidence: 0, status: 'needs_review', enabled: false },
   ]);
 
   push('composition', [
-    { attribute: 'Visual density', value: metrics.complexity, evidence: 'Edge density ' + (metrics.edgeDensity.mean * 100).toFixed(1) + '%.', confidence: evidenceCoverage, status: 'measured', enabled: true },
+    { attribute: 'Visual density', value: metrics.complexity, evidence: 'Edge density ' + (metrics.edgeDensity.mean * 100).toFixed(1) + '%.', confidence: sampleCountScore, status: 'measured', enabled: true },
     { attribute: 'Frame shape', value: probe.width + 'x' + probe.height + ' (' + (probe.width / Math.max(1, probe.height)).toFixed(2) + ':1)', evidence: 'Decoded video stream metadata.', confidence: 0.95, status: 'measured', enabled: true },
     { attribute: 'Focal hierarchy', value: 'Needs visual review', evidence: 'No semantic subject or face detector is connected.', confidence: 0, status: 'needs_review', enabled: false },
   ]);
 
   push('motion', [
-    { attribute: 'Pixel motion activity', value: metrics.frameDifference.mean > 0.08 ? 'High sampled-frame difference' : metrics.frameDifference.mean > 0.02 ? 'Moderate sampled-frame difference' : 'Low sampled-frame difference', evidence: 'Mean delta across ' + framesAnalyzed + ' uniformly sampled frame(s): ' + (metrics.frameDifference.mean * 100).toFixed(1) + '%. This signal does not distinguish camera movement from cuts or subject motion.', confidence: evidenceCoverage, status: measuredStatus, enabled: input.kind === 'reference_video' },
+    { attribute: 'Pixel motion activity', value: metrics.frameDifference.mean > 0.08 ? 'High sampled-frame difference' : metrics.frameDifference.mean > 0.02 ? 'Moderate sampled-frame difference' : 'Low sampled-frame difference', evidence: 'Mean delta across ' + framesAnalyzed + ' uniformly sampled frame(s): ' + (metrics.frameDifference.mean * 100).toFixed(1) + '%. This signal does not distinguish camera movement from cuts or subject motion.', confidence: sampleCountScore, status: measuredStatus, enabled: input.kind === 'reference_video' },
     { attribute: 'Camera movement type', value: 'Not reconstructed', evidence: 'Zoom, pan, rotation, shake and easing analysis require a dedicated isolated vision worker.', confidence: 0, status: 'unavailable', enabled: false },
   ]);
 
   push('shot_structure', [
-    { attribute: 'Detected shot intervals', value: String(shotStructure.stats.shotCount), evidence: shotStructure.stats.candidateCount + ' FFmpeg scene-change candidate(s) split the ' + probe.duration.toFixed(2) + 's source into ordered intervals.', confidence: evidenceCoverage, status: measuredStatus, enabled: true },
-    { attribute: 'Shot-duration distribution', value: 'mean ' + shotStructure.stats.averageShotSeconds + 's · median ' + shotStructure.stats.medianShotSeconds + 's · p10 ' + shotStructure.stats.p10ShotSeconds + 's · p90 ' + shotStructure.stats.p90ShotSeconds + 's', evidence: 'Calculated from ordered candidate timestamps and probed duration.', confidence: evidenceCoverage, status: measuredStatus, enabled: true },
+    { attribute: 'Detected shot intervals', value: String(shotStructure.stats.shotCount), evidence: shotStructure.stats.candidateCount + ' FFmpeg scene-change candidate(s) split the ' + probe.duration.toFixed(2) + 's source into ordered intervals.', confidence: sampleCountScore, status: measuredStatus, enabled: true },
+    { attribute: 'Shot-duration distribution', value: 'mean ' + shotStructure.stats.averageShotSeconds + 's · median ' + shotStructure.stats.medianShotSeconds + 's · p10 ' + shotStructure.stats.p10ShotSeconds + 's · p90 ' + shotStructure.stats.p90ShotSeconds + 's', evidence: 'Calculated from ordered candidate timestamps and probed duration.', confidence: sampleCountScore, status: measuredStatus, enabled: true },
   ]);
 
   push('pacing', [
-    { attribute: 'Candidate boundaries', value: String(shotStructure.stats.candidateCount), evidence: 'FFmpeg scene-change score threshold 0.28; candidates require visual review.', confidence: evidenceCoverage, status: measuredStatus, enabled: true },
-    { attribute: 'Average / median shot length', value: avgShotSeconds + 's / ' + shotStructure.stats.medianShotSeconds + 's', evidence: 'Computed from each ordered shot interval.', confidence: evidenceCoverage, status: measuredStatus, enabled: true },
-    { attribute: 'Editing rhythm', value: pacingLabel, evidence: cutsPerMinute + ' candidates/min; per-quarter distribution ' + shotStructure.stats.candidatesByQuarter.join(' / '), confidence: evidenceCoverage, status: measuredStatus, enabled: true },
+    { attribute: 'Candidate boundaries', value: String(shotStructure.stats.candidateCount), evidence: 'FFmpeg scene-change score threshold 0.28; candidates require visual review.', confidence: sampleCountScore, status: measuredStatus, enabled: true },
+    { attribute: 'Average / median shot length', value: avgShotSeconds + 's / ' + shotStructure.stats.medianShotSeconds + 's', evidence: 'Computed from each ordered shot interval.', confidence: sampleCountScore, status: measuredStatus, enabled: true },
+    { attribute: 'Editing rhythm', value: pacingLabel, evidence: cutsPerMinute + ' candidates/min; per-quarter distribution ' + shotStructure.stats.candidatesByQuarter.join(' / '), confidence: sampleCountScore, status: measuredStatus, enabled: true },
   ]);
 
   push('transitions', [
-    { attribute: 'Scene-change candidates', value: shotStructure.stats.candidateCount + ' candidate boundary(ies)', evidence: 'FFmpeg scene-change score threshold 0.28. These are not verified edit cuts or classified transition types.', confidence: evidenceCoverage, status: measuredStatus, enabled: true },
+    { attribute: 'Scene-change candidates', value: shotStructure.stats.candidateCount + ' candidate boundary(ies)', evidence: 'FFmpeg scene-change score threshold 0.28. These are not verified edit cuts or classified transition types.', confidence: sampleCountScore, status: measuredStatus, enabled: true },
     { attribute: 'Transition classification', value: 'Not connected', evidence: 'Dissolve, whip, zoom, flash, dip, wipe and glitch classification are not connected.', confidence: 0, status: 'unavailable', enabled: false },
   ]);
 
@@ -436,9 +436,9 @@ export async function analyzeReferenceAsset(input: {
     shotStructure,
     capabilities,
     dimensions: out,
-    confidence: evidenceCoverage,
-    evidenceCoverage,
-    confidenceInterpretation: 'Sampling-coverage heuristic based on the number of frames; not a calibrated probability of detection accuracy.',
+    confidence: sampleCountScore,
+    sampleCountScore,
+    confidenceInterpretation: 'Legacy confidence numeric fields are a sample-count heuristic; they are not calibrated detection probabilities or a measure of full-source coverage.',
     limitations: [
       'Frames are sampled uniformly across the full source duration; this is not frame-by-frame reconstruction.',
       'Scene-change timestamps are candidates and must be visually reviewed before use in an edit plan.',
