@@ -225,6 +225,29 @@ try {
   const unchangedProfile = await fetch(`${base}/api/reference-profiles/${profileId}`, { headers: { cookie: owner.cookie } }).then((r) => r.json());
   assert.deepEqual(unchangedProfile.profile.source_asset_ids, [], 'rejected update must not change profile sources');
 
+  const ownerOtherProject = await createProject(base, owner.cookie);
+  const ownerOtherAssetResponse = await upload(base, owner.cookie, ownerOtherProject, pngHeader, 'reference_image', 'other-project-reference.png', 'image/png');
+  assert.equal(ownerOtherAssetResponse.status, 201);
+  const ownerOtherAssetId = (await ownerOtherAssetResponse.json()).asset.id;
+  const projectProfileResponse = await fetch(`${base}/api/reference-profiles`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ name: 'Project-scoped profile', projectId: ownerProject, sourceAssetIds: [], rightsConfirmed: true }),
+  });
+  assert.equal(projectProfileResponse.status, 201);
+  const projectProfileId = (await projectProfileResponse.json()).profile.id;
+  const crossProjectCreate = await fetch(`${base}/api/reference-profiles`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ name: 'Invalid source binding', projectId: ownerProject, sourceAssetIds: [ownerOtherAssetId], rightsConfirmed: true }),
+  });
+  assert.equal(crossProjectCreate.status, 404, 'a project-scoped profile must not bind a reference asset from another project owned by the same user');
+  const crossProjectPatch = await fetch(`${base}/api/reference-profiles/${projectProfileId}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ sourceAssetIds: [ownerOtherAssetId] }),
+  });
+  assert.equal(crossProjectPatch.status, 404, 'a project-scoped profile must reject source assets from another project');
+  const unchangedProjectProfile = await fetch(`${base}/api/reference-profiles/${projectProfileId}`, { headers: { cookie: owner.cookie } }).then((r) => r.json());
+  assert.deepEqual(unchangedProjectProfile.profile.source_asset_ids, [], 'rejected cross-project source binding must not mutate the profile');
+
   const privateThumb = 'storage/styles/private.png';
   const privateExample = 'storage/styles/private-example.mp4';
   fs.mkdirSync(path.join(temp, 'storage', 'styles'), { recursive: true });
