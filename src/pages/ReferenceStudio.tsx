@@ -126,7 +126,7 @@ export default function ReferenceStudio() {
         <div className="space-y-3">
           <Card className="p-4">
             <h2 className="text-[13.5px] font-semibold">Upload a reference</h2>
-            <p className="mt-0.5 text-[11.5px] text-muted">Reference images or videos. Stored privately in this project.</p>
+            <p className="mt-0.5 text-[11.5px] text-muted">Images or videos up to 5 minutes. Stored privately in this project.</p>
             <div className="mt-3">
               <FileDrop
                 accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
