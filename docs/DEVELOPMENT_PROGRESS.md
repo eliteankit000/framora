@@ -1125,7 +1125,7 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - Added a capability/evidence report separating measured, partial, manual and not-connected stages. Camera movement, speed effects, OCR/captions, motion graphics, narrative, BPM/beat sync and sound effects are not claimed as implemented.
 - Updated the Reference Studio UI with shot-map visualization, shot intervals, pacing statistics and per-capability evidence/limitations. Removed the presentation of sampling coverage as a calibrated confidence percentage.
 - Added project-scope checks to reference-profile create/update: an owned asset must also belong to the profile's selected project. Source asset lists are limited to 20 unique IDs.
-- Added isolated security-slice assertions for shot interval/statistic determinism and same-user cross-project asset rejection.
+- Added isolated security-slice assertions for full-duration sample timestamps, shot interval/statistic determinism and same-user cross-project asset rejection.
 - Added **docs/REVERSE_ENGINEERING_STUDIO_SPEC.md** describing the full researched target pipeline, candidate repository methodologies, evidence/provenance contract, worker isolation requirements, approval boundary and future acceptance criteria.
 
 ### Files changed
