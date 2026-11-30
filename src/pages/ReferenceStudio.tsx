@@ -40,7 +40,7 @@ export default function ReferenceStudio() {
   const [selectedAsset, setSelectedAsset] = useState<string | null>(preselectedAsset);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [analysing, setAnalysing] = useState(false);
-  const [chosenDims, setChosenDims] = useState<string[]>(['palette', 'lighting', 'composition', 'pacing']);
+  const [chosenDims, setChosenDims] = useState<string[]>(['palette', 'lighting', 'composition', 'motion', 'pacing', 'transitions', 'shot_structure', 'audio']);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [editing, setEditing] = useState<Profile | null>(null);
@@ -280,7 +280,7 @@ export default function ReferenceStudio() {
                         <div key={capability.key} className="rounded-md border border-line bg-bg p-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <span className="text-[11.5px] font-medium">{capability.label}</span>
-                            <Badge tone={capability.status === 'measured' ? 'success' : capability.status === 'partial' ? 'warn' : 'neutral'}>{capability.status.replaceAll('_', ' ')}</Badge>
+                            <Badge tone={capability.status === 'measured' ? 'success' : capability.status === 'partial' ? 'warn' : 'neutral'}>{capability.status.replace(/_/g, ' ')}</Badge>
                           </div>
                           <p className="mt-1 text-[10.5px] text-muted">{capability.evidence}</p>
                           <p className="mt-1 text-[10.5px] text-muted">{capability.limitation}</p>
@@ -303,7 +303,7 @@ export default function ReferenceStudio() {
                             <div className="flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-[12px] font-medium">{a.attribute}</span>
-                                <Badge tone={a.status === 'measured' ? 'success' : a.status === 'unavailable' ? 'neutral' : 'warn'}>{a.status.replaceAll('_', ' ')}</Badge>
+                                <Badge tone={a.status === 'measured' ? 'success' : a.status === 'unavailable' ? 'neutral' : 'warn'}>{a.status.replace(/_/g, ' ')}</Badge>
                               </div>
                               <div className={cx('mt-0.5 text-[12px]', a.status === 'measured' ? 'text-ink' : 'text-muted italic')}>{a.value}</div>
                               <div className="mt-0.5 text-[10.5px] text-muted">{a.evidence}</div>
