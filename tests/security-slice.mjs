@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { buildChildProcessEnv } from '../server/lib/media.ts';
+import { buildShotStructure } from '../server/lib/refs.ts';
 import { BullMqRenderQueue, buildRenderRedisConnectionOptions, parseRenderQueueMessage } from '../server/lib/render-queue.ts';
 import { inspectZip } from '../server/lib/zip.ts';
 
@@ -110,6 +111,19 @@ try {
   });
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job:invalid' }));
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job_abcdef', script: 'must not enter queue' }));
+
+  const shotMap = buildShotStructure([-1, 0, 2, 4, 7, 8, 9, 10, 11, 4], 10);
+  assert.deepEqual(shotMap.sceneChangeCandidates, [2, 4, 7, 8, 9], 'shot map should filter out-of-range and duplicate scene candidates');
+  assert.equal(shotMap.stats.shotCount, 6, 'shot map should create an ordered interval for each pair of valid boundaries');
+  assert.equal(shotMap.stats.candidateCount, 5);
+  assert.equal(shotMap.stats.averageShotSeconds, 1.667);
+  assert.equal(shotMap.stats.medianShotSeconds, 1.5);
+  assert.equal(shotMap.stats.p10ShotSeconds, 1);
+  assert.equal(shotMap.stats.p90ShotSeconds, 2.5);
+  assert.equal(shotMap.stats.cutsPerMinute, 30);
+  assert.deepEqual(shotMap.shots.map((shot) => [shot.startSeconds, shot.endSeconds]), [
+    [0, 2], [2, 4], [4, 7], [7, 8], [8, 9], [9, 10],
+  ]);
   const producerRedis = buildRenderRedisConnectionOptions('redis://localhost:6379/2', 'producer', 'development');
   assert.equal(producerRedis.maxRetriesPerRequest, 1, 'HTTP producers must fail promptly when Redis is unavailable');
   assert.equal(producerRedis.host, 'localhost');
