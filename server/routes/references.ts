@@ -13,7 +13,7 @@ const DIMENSION_KEYS = REFERENCE_DIMENSIONS.map((d) => d.key) as unknown as [Dim
 
 referencesRouter.get('/references/dimensions', (_req, res) => res.json({ dimensions: REFERENCE_DIMENSIONS }));
 
-/** Analyses an already-uploaded reference asset. Runs in an isolated job workspace. */
+/** Analyses an owned reference asset in a temporary workspace. This is not an OS/network-isolated worker; keep analysis bounded and do not connect heavyweight model stages here. */
 referencesRouter.post('/references/:assetId/analyze', requireVerifiedEmail, async (req, res) => {
   const asset = ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(req.params.assetId) as any, req.user!.id);
   if (!asset) return res.status(404).json({ error: 'Reference asset not found' });
@@ -64,7 +64,7 @@ referencesRouter.post('/reference-profiles', requireVerifiedEmail, (req, res) =>
     name: z.string().trim().min(1).max(120),
     description: z.string().max(600).optional().default(''),
     projectId: z.string().optional().nullable(),
-    sourceAssetIds: z.array(z.string()).optional().default([]),
+    sourceAssetIds: z.array(z.string()).max(20).refine((ids) => new Set(ids).size === ids.length, 'Source references must be unique').optional().default([]),
     profile: z.record(z.string(), z.any()).optional().default({}),
     rightsConfirmed: z.boolean().default(false),
   }).safeParse(req.body);
@@ -75,8 +75,12 @@ referencesRouter.post('/reference-profiles', requireVerifiedEmail, (req, res) =>
     if (!project) return res.status(404).json({ error: 'Project not found' });
   }
   for (const assetId of parsed.data.sourceAssetIds) {
-    if (!ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any, req.user!.id)) {
-      return res.status(404).json({ error: 'One of the source references was not found' });
+    const sourceAsset = ownedOr404(
+      db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any,
+      req.user!.id,
+    );
+    if (!sourceAsset || (parsed.data.projectId && sourceAsset.project_id !== parsed.data.projectId)) {
+      return res.status(404).json({ error: 'One of the source references was not found in this project' });
     }
   }
   const id = uid('ref');
@@ -106,14 +110,18 @@ referencesRouter.patch('/reference-profiles/:profileId', requireVerifiedEmail, (
     name: z.string().trim().min(1).max(120).optional(),
     description: z.string().max(600).optional(),
     profile: z.record(z.string(), z.any()).optional(),
-    sourceAssetIds: z.array(z.string()).optional(),
+    sourceAssetIds: z.array(z.string()).max(20).refine((ids) => new Set(ids).size === ids.length, 'Source references must be unique').optional(),
     rightsConfirmed: z.boolean().optional(),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid profile fields' });
   if (parsed.data.sourceAssetIds) {
     for (const assetId of parsed.data.sourceAssetIds) {
-      if (!ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any, req.user!.id)) {
-        return res.status(404).json({ error: 'One of the source references was not found' });
+      const sourceAsset = ownedOr404(
+        db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any,
+        req.user!.id,
+      );
+      if (!sourceAsset || (p.project_id && sourceAsset.project_id !== p.project_id)) {
+        return res.status(404).json({ error: 'One of the source references was not found in this project' });
       }
     }
   }
