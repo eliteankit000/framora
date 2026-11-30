@@ -18,7 +18,7 @@ type Analysis = {
   shotStructure?: { sceneChangeCandidates: number[]; shots: { id: string; index: number; startSeconds: number; endSeconds: number; durationSeconds: number }[]; stats: { shotCount: number; candidateCount: number; averageShotSeconds: number; medianShotSeconds: number; p10ShotSeconds: number; p90ShotSeconds: number; cutsPerMinute: number; firstCandidateSeconds: number | null; candidatesByQuarter: number[] } };
   capabilities?: { key: string; label: string; status: 'measured' | 'partial' | 'manual' | 'not_connected'; evidence: string; limitation: string }[];
   dimensions: Record<string, { label: string; status: string; attributes: Attribute[] }>;
-  confidence: number; evidenceCoverage?: number; confidenceInterpretation?: string; limitations: string[]; generatedAt: string;
+  confidence: number; sampleCountScore?: number; confidenceInterpretation?: string; limitations: string[]; generatedAt: string;
 };
 type Profile = {
   id: string; name: string; description: string; profile: any; source_asset_ids: string[];
