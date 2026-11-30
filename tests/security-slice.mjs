@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { buildChildProcessEnv } from '../server/lib/media.ts';
+import { buildFrameSampleTimestamps, buildShotStructure } from '../server/lib/refs.ts';
 import { BullMqRenderQueue, buildRenderRedisConnectionOptions, parseRenderQueueMessage } from '../server/lib/render-queue.ts';
 import { inspectZip } from '../server/lib/zip.ts';
 
@@ -110,6 +111,23 @@ try {
   });
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job:invalid' }));
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job_abcdef', script: 'must not enter queue' }));
+
+  assert.deepEqual(buildFrameSampleTimestamps(180, 12), [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165], 'sample timestamps must span the full source duration');
+  assert.deepEqual(buildFrameSampleTimestamps(0, 3), [0, 0, 0], 'zero-duration inputs must not produce invalid timestamps');
+  assert.deepEqual(buildFrameSampleTimestamps(10, 0), [], 'zero sample count must return an empty plan');
+
+  const shotMap = buildShotStructure([-1, 0, 2, 4, 7, 8, 9, 10, 11, 4], 10);
+  assert.deepEqual(shotMap.sceneChangeCandidates, [2, 4, 7, 8, 9], 'shot map should filter out-of-range and duplicate scene candidates');
+  assert.equal(shotMap.stats.shotCount, 6, 'shot map should create an ordered interval for each pair of valid boundaries');
+  assert.equal(shotMap.stats.candidateCount, 5);
+  assert.equal(shotMap.stats.averageShotSeconds, 1.667);
+  assert.equal(shotMap.stats.medianShotSeconds, 1.5);
+  assert.equal(shotMap.stats.p10ShotSeconds, 1);
+  assert.equal(shotMap.stats.p90ShotSeconds, 2.5);
+  assert.equal(shotMap.stats.cutsPerMinute, 30);
+  assert.deepEqual(shotMap.shots.map((shot) => [shot.startSeconds, shot.endSeconds]), [
+    [0, 2], [2, 4], [4, 7], [7, 8], [8, 9], [9, 10],
+  ]);
   const producerRedis = buildRenderRedisConnectionOptions('redis://localhost:6379/2', 'producer', 'development');
   assert.equal(producerRedis.maxRetriesPerRequest, 1, 'HTTP producers must fail promptly when Redis is unavailable');
   assert.equal(producerRedis.host, 'localhost');
@@ -224,6 +242,29 @@ try {
   assert.equal(foreignUpdate.status, 404, 'foreign asset references must be hidden');
   const unchangedProfile = await fetch(`${base}/api/reference-profiles/${profileId}`, { headers: { cookie: owner.cookie } }).then((r) => r.json());
   assert.deepEqual(unchangedProfile.profile.source_asset_ids, [], 'rejected update must not change profile sources');
+
+  const ownerOtherProject = await createProject(base, owner.cookie);
+  const ownerOtherAssetResponse = await upload(base, owner.cookie, ownerOtherProject, pngHeader, 'reference_image', 'other-project-reference.png', 'image/png');
+  assert.equal(ownerOtherAssetResponse.status, 201);
+  const ownerOtherAssetId = (await ownerOtherAssetResponse.json()).asset.id;
+  const projectProfileResponse = await fetch(`${base}/api/reference-profiles`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ name: 'Project-scoped profile', projectId: ownerProject, sourceAssetIds: [], rightsConfirmed: true }),
+  });
+  assert.equal(projectProfileResponse.status, 201);
+  const projectProfileId = (await projectProfileResponse.json()).profile.id;
+  const crossProjectCreate = await fetch(`${base}/api/reference-profiles`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ name: 'Invalid source binding', projectId: ownerProject, sourceAssetIds: [ownerOtherAssetId], rightsConfirmed: true }),
+  });
+  assert.equal(crossProjectCreate.status, 404, 'a project-scoped profile must not bind a reference asset from another project owned by the same user');
+  const crossProjectPatch = await fetch(`${base}/api/reference-profiles/${projectProfileId}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', cookie: owner.cookie },
+    body: JSON.stringify({ sourceAssetIds: [ownerOtherAssetId] }),
+  });
+  assert.equal(crossProjectPatch.status, 404, 'a project-scoped profile must reject source assets from another project');
+  const unchangedProjectProfile = await fetch(`${base}/api/reference-profiles/${projectProfileId}`, { headers: { cookie: owner.cookie } }).then((r) => r.json());
+  assert.deepEqual(unchangedProjectProfile.profile.source_asset_ids, [], 'rejected cross-project source binding must not mutate the profile');
 
   const privateThumb = 'storage/styles/private.png';
   const privateExample = 'storage/styles/private-example.mp4';

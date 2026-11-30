@@ -1113,3 +1113,44 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - **Blocked Release Dependencies (External / Live Infrastructure):**
   - Automatic speech-to-text transcription stays honestly `blocked` unless `OPENAI_API_KEY` or `WHISPER_CLI_PATH` is configured (manual caption/transcript attachment verified).
   - `CLOUD_RENDER_WORKER_CONFIGURED = false`, remote Redis & container worker unprovisioned -> `/api/edit/projects/:id/jobs/execute` remains fail-closed `503` unless explicitly executed with `EDIT_MODE_WORKER_ENABLED=true`, and `edit_mode_public_enabled` stays `'false'` pending explicit release approval.
+
+## Reverse Engineering Studio foundation — 2026-11-30
+
+**IMPLEMENTED ON FEATURE BRANCH / NOT VERIFIED / NOT ACCEPTED.** The existing Reference Studio is now presented as Reverse Engineering in the Studio navigation while retaining /app/studios/references for route compatibility. Composer modes were not changed; they remain exactly Create and Edit.
+
+### Scope implemented
+- Reworked **server/lib/refs.ts** to sample a bounded 12–48 frames uniformly across the full probed video duration rather than sampling only the opening minute.
+- Added deterministic **buildShotStructure()** output: ordered shot intervals, stable local shot IDs, scene-change candidate timestamps, mean/median/p10/p90 duration, candidates per minute, first candidate and per-quarter candidate distribution.
+- Scene detections remain explicitly named **FFmpeg scene-change candidates**, not verified editorial cuts or classified transitions.
+- Added a capability/evidence report separating measured, partial, manual and not-connected stages. Camera movement, speed effects, OCR/captions, motion graphics, narrative, BPM/beat sync and sound effects are not claimed as implemented.
+- Updated the Reference Studio UI with shot-map visualization, shot intervals, pacing statistics and per-capability evidence/limitations. Removed the presentation of sampling coverage as a calibrated confidence percentage.
+- Added project-scope checks to reference-profile create/update: an owned asset must also belong to the profile's selected project. Source asset lists are limited to 20 unique IDs.
+- Added isolated security-slice assertions for full-duration sample timestamps, shot interval/statistic determinism and same-user cross-project asset rejection.
+- Added **docs/REVERSE_ENGINEERING_STUDIO_SPEC.md** describing the full researched target pipeline, candidate repository methodologies, evidence/provenance contract, worker isolation requirements, approval boundary and future acceptance criteria.
+
+### Files changed
+- server/lib/refs.ts
+- server/routes/references.ts
+- src/pages/ReferenceStudio.tsx
+- src/components/AppShell.tsx
+- tests/security-slice.mjs
+- docs/REVERSE_ENGINEERING_STUDIO_SPEC.md
+- docs/DEVELOPMENT_PROGRESS.md
+
+### Verification
+No commands were executed in a local FRAMORA checkout because the container could not resolve github.com to clone the branch. GitHub Actions PR workflow run 9 provided these results:
+- **PASS:** npm run build.
+- **PASS:** npm run test:security, including the newly added full-duration sample timestamp, shot-map and same-user cross-project profile assertions.
+- **PASS:** PostgreSQL 17 clean-install and upgrade migration checks.
+- **FAIL / unrelated existing backend blocker:** the PostgreSQL 16 backend suite failed in tests/r1-db-contract-pg16.test.ts, subtest “PG16-B: R1 DB Contract 018 Fixture”, when settleReservationTx received permission denied for credit_reservations. That DB contract test/service is outside the files changed in this task; it remains a CI blocker and was not modified here.
+- **NOT RUN:** npm run typecheck as a separate command, local runtime checks and browser/mobile visual QA.
+
+The passing security/build/migration checks do not override the failed PG16 backend suite. This foundation remains **IMPLEMENTED / NOT VERIFIED / NOT ACCEPTED** until the independent backend failure is resolved or explicitly dispositioned and typecheck/runtime/UI QA are completed.
+
+### Security and product limitations
+- The current route still invokes FFmpeg/Python through a child process on the API host. An environment allowlist and temporary workspace do **not** constitute an OS/network-isolated media worker. This remains a security blocker for connecting heavyweight/untrusted OCR, optical-flow, transcription, source-separation or audio-model stages.
+- No new cloud analysis queue/worker, camera-motion reconstruction, transition taxonomy, speed/freeze analysis, OCR, word-level transcription, music analysis, SFX classification, animation reconstruction or multi-reference creator-style aggregation was added.
+- Cloud rendering remains unavailable and fail-closed. Reference analysis does not invoke the renderer. Production startup remains blocked.
+- No production database, live workspace data, secrets, worker infrastructure, paid service or user asset was modified.
+
+**Next concrete task:** establish and independently review the disposable, network-restricted media-analysis worker and its job/asset contracts before adding the editast-class motion/transition analyzer and reverse-video-class OCR/speech/audio analysis.

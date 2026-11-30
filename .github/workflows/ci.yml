@@ -50,6 +50,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
+      - run: npm run typecheck
       - run: |
           for f in $(ls -1 server/migrations/*.sql | sort); do
             echo "Applying $f"

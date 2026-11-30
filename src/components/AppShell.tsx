@@ -21,7 +21,7 @@ const PRIMARY_NAV = [
 const STUDIOS_NAV = [
   { to: '/app/studios/script',     label: 'Script Studio',    icon: 'pen'    },
   { to: '/app/studios/dna',        label: 'DNA Analyzer',     icon: 'dna'    },
-  { to: '/app/studios/references', label: 'Reference Studio', icon: 'layers' },
+  { to: '/app/studios/references', label: 'Reverse Engineering', icon: 'layers' },
   { to: '/app/studios/create',     label: 'Create Studio',    icon: 'sparkles' },
   { to: '/app/studios/edit',       label: 'Edit Studio',      icon: 'edit'   },
   { to: '/app/studios/video',      label: 'Video Studio',     icon: 'video'  },
