@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import Landing from './pages/Landing';
-import { ForgotPassword, ResetPassword, SignIn, SignUp, VerifyEmail } from './pages/Auth';
+import { AuthSplitRoute, ForgotPassword, ResetPassword, VerifyEmail } from './pages/Auth';
 import Dashboard from './pages/Dashboard';
 import Projects from './pages/Projects';
 import ProjectWorkspace from './pages/ProjectWorkspace';
@@ -81,8 +81,10 @@ export default function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/code" element={<Navigate to="/legacy-ui" replace />} />
       <Route path="/classic" element={<Navigate to="/" replace />} />
-      <Route path="/signin" element={<SignIn />} />
-      <Route path="/signup" element={<SignUp />} />
+      <Route element={<AuthSplitRoute />}>
+        <Route path="/signin" element={null} />
+        <Route path="/signup" element={null} />
+      </Route>
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />

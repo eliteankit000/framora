@@ -10,7 +10,7 @@
  *    - Admin MFA & user TOTP / recovery code enforcement + replay rejection
  *    - Password reset security_epoch session revocation
  * 3. Full Chromium Browser E2E (via @supabase/supabase-js against local mock GoTrue + real FRAMORA Express + PGlite):
- *    - Validation, accessibility alerts, show/hide password toggle, verbatim legal copy, double-submit guard
+ *    - Validation, accessibility alerts, show/hide password toggle, split-screen layout & 3D flip, double-submit guard
  *    - Signup with verification pending + resend confirmation email + protected route guard
  *    - Email verification callback (/verify-email) -> cookie exchange -> authenticated workspace
  *    - Reload persistence, safe redirect preservation, open-redirect blocking, and SignOut
@@ -518,14 +518,16 @@ test('Chromium E2E: validation, verification-pending, email confirm, auto-confir
     await page.goto(`${baseUrl}/app/studios/projects?tab=active`, { waitUntil: 'networkidle' });
     assert.equal(new URL(page.url()).pathname, '/signin');
 
-    // 2. Navigate to /signup and verify legal copy + validation + double-submit prevention
+    // 2. Navigate to /signup and verify split-screen brand identity + email label + removed legacy notice
     await page.goto(`${baseUrl}/signup?redirect=${encodeURIComponent('/app/studios/projects?tab=active')}`, { waitUntil: 'networkidle' });
-    const legalNotice = await page.locator('text=By continuing you agree that uploaded references must be material you have the rights to use. FRAMORA does not republish or reuse your private media.').count();
-    assert.equal(legalNotice, 1, 'Legal notice must remain visible verbatim');
+    const legacyLegalNotice = await page.locator('text=By continuing you agree that uploaded references must be material you have the rights to use. FRAMORA does not republish or reuse your private media.').count();
+    assert.equal(legacyLegalNotice, 0, 'Replaced uploaded-reference notice must not appear on Sign Up');
+    await page.locator('text=Turn ideas into').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('.auth-card.is-signup').count(), 1, 'Direct load on /signup must rest on signup face');
 
     // Invalid submission shows accessible inline field alerts
     await page.getByLabel('Display name').fill('A');
-    await page.getByLabel('Work email').fill('not-an-email');
+    await page.getByLabel('Email address').fill('not-an-email');
     await page.locator('input[type="password"]').nth(0).fill('short');
     await page.locator('input[type="password"]').nth(1).fill('mismatch');
     await page.getByRole('button', { name: 'Create workspace' }).click();
@@ -537,7 +539,7 @@ test('Chromium E2E: validation, verification-pending, email confirm, auto-confir
     const userEmail = 'creator-verify@example.test';
     const userPass = 'CreatorsMotion!2026';
     await page.getByLabel('Display name').fill('Ankit Creator');
-    await page.getByLabel('Work email').fill(`  ${userEmail.toUpperCase()} `);
+    await page.getByLabel('Email address').fill(`  ${userEmail.toUpperCase()} `);
     await page.locator('input[type="password"]').nth(0).fill(userPass);
     await page.locator('input[type="password"]').nth(1).fill(userPass);
 
@@ -595,7 +597,7 @@ test('Chromium E2E: validation, verification-pending, email confirm, auto-confir
     await page.evaluate(() => localStorage.clear());
     await page.goto(`${baseUrl}/signup`, { waitUntil: 'networkidle' });
     await page.getByLabel('Display name').fill('Duplicate Probe');
-    await page.getByLabel('Work email').fill(userEmail);
+    await page.getByLabel('Email address').fill(userEmail);
     await page.locator('input[type="password"]').nth(0).fill('AnotherPass!2026');
     await page.locator('input[type="password"]').nth(1).fill('AnotherPass!2026');
     await page.getByRole('button', { name: 'Create workspace' }).click();
@@ -607,7 +609,7 @@ test('Chromium E2E: validation, verification-pending, email confirm, auto-confir
     const autoEmail = 'autoconfirm-creator@example.test';
     await page.goto(`${baseUrl}/signup?redirect=${encodeURIComponent('//evil.example/steal')}`, { waitUntil: 'networkidle' });
     await page.getByLabel('Display name').fill('Auto Confirm');
-    await page.getByLabel('Work email').fill(autoEmail);
+    await page.getByLabel('Email address').fill(autoEmail);
     await page.locator('input[type="password"]').nth(0).fill(userPass);
     await page.locator('input[type="password"]').nth(1).fill(userPass);
     await page.getByRole('button', { name: 'Create workspace' }).click();
@@ -650,6 +652,62 @@ test('Chromium E2E: validation, verification-pending, email confirm, auto-confir
     await page.getByLabel('Password').fill(rotatedPass);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.waitForURL((u) => u.pathname === '/legacy-ui', { timeout: 10_000 });
+
+    // 8. Split-screen layout, 3D flip transitions, inert face isolation, history nav, and mobile responsiveness
+    await page.evaluate(async () => {
+      await fetch('/api/auth/signout', { method: 'POST' });
+      localStorage.clear();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${baseUrl}/signin?redirect=${encodeURIComponent('/app/chat')}`, { waitUntil: 'networkidle' });
+    assert.equal(await page.locator('h1').count(), 1);
+    assert.equal(await page.locator('h1').textContent(), 'Welcome back');
+    assert.equal(await page.locator('.auth-card.is-signup').count(), 0);
+    assert.equal(await page.locator('[data-auth-face="signin"]').getAttribute('aria-hidden'), 'false');
+
+    const splitGeometry = await page.evaluate(() => {
+      const left = document.querySelector('.auth-left-panel')?.getBoundingClientRect();
+      const right = document.querySelector('.auth-right-panel')?.getBoundingClientRect();
+      const card = document.querySelector('.auth-card-scene')?.getBoundingClientRect();
+      return {
+        leftW: left?.width ?? 0,
+        rightW: right?.width ?? 0,
+        cardW: card?.width ?? 0,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    assert.ok(splitGeometry.leftW > splitGeometry.rightW, 'Left branding panel should be wider than right panel on desktop');
+    assert.ok(splitGeometry.cardW <= 421, 'Auth card width must stay <= 420px');
+    assert.equal(splitGeometry.overflowX, false, 'Desktop /signin must not overflow horizontally');
+
+    // Navigate /signin -> /signup via UI link and verify 3D flip + inert backface + query preservation
+    await page.getByRole('link', { name: 'Create one' }).click();
+    await page.waitForURL((u) => u.pathname === '/signup' && u.searchParams.get('redirect') === '/app/chat');
+    assert.equal(await page.locator('.auth-card.is-signup').count(), 1);
+    assert.equal(await page.locator('[data-auth-face="signin"]').getAttribute('inert'), '');
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator('h1').count(), 1);
+    assert.equal(await page.locator('h1').textContent(), 'Create your account');
+    assert.equal(await page.locator('[data-auth-face="signin"]').count(), 0, 'Departed signin face cleans up after flip settles');
+
+    // Browser Back returns seamlessly to SignIn face
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await page.waitForURL((u) => u.pathname === '/signin');
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator('.auth-card.is-signup').count(), 0);
+    assert.equal(await page.locator('h1').textContent(), 'Welcome back');
+
+    // Mobile adaptation (390x844) adapts without horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('link', { name: 'Create one' }).click();
+    await page.waitForURL((u) => u.pathname === '/signup');
+    await page.waitForTimeout(350);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      false,
+      'Mobile /signup must not overflow horizontally',
+    );
+    assert.equal(await page.locator('h1').textContent(), 'Create your account');
 
     assert.equal(uncaughtErrors.length, 0, `Unexpected browser errors: ${uncaughtErrors.join('; ')}`);
   } finally {

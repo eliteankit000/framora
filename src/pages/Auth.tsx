@@ -10,6 +10,8 @@ import {
   formatSupabaseAuthError,
   isEmailNotConfirmedError,
 } from '../lib/supabase';
+import { AuthBrandPanel } from '../components/auth/AuthBrandPanel';
+import './auth.css';
 
 const POST_AUTH_NEXT_STORAGE_KEY = 'framora.post_auth_next';
 const AUTH_LOOP_PATHS = new Set(['/signin', '/signup', '/forgot-password', '/reset-password', '/verify-email']);
@@ -100,6 +102,8 @@ function PasswordInputWithToggle({
   visible,
   onToggleVisible,
   toggleLabel,
+  inputClassName,
+  splitTheme = false,
 }: {
   value: string;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -112,6 +116,8 @@ function PasswordInputWithToggle({
   visible: boolean;
   onToggleVisible: () => void;
   toggleLabel: string;
+  inputClassName?: string;
+  splitTheme?: boolean;
 }) {
   return (
     <div className="relative">
@@ -125,14 +131,19 @@ function PasswordInputWithToggle({
         minLength={minLength}
         maxLength={maxLength}
         required={required}
-        className="pr-9"
+        className={cx('pr-9', inputClassName)}
       />
       <button
         type="button"
         onClick={onToggleVisible}
         aria-label={toggleLabel}
         aria-pressed={visible}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className={cx(
+          'absolute right-2 top-1/2 -translate-y-1/2 rounded p-1',
+          splitTheme
+            ? 'auth-password-toggle'
+            : 'text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+        )}
       >
         {visible ? <Icon.eyeOff size={15} /> : <Icon.eye size={15} />}
       </button>
@@ -158,7 +169,15 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
   );
 }
 
-export function SignIn() {
+type AuthMode = 'signin' | 'signup';
+
+function SignInCard({
+  active,
+  headingRef,
+}: {
+  active: boolean;
+  headingRef: React.Ref<HTMLHeadingElement>;
+}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -320,8 +339,16 @@ export function SignIn() {
     }
   };
 
+  const HeadingTag = active ? 'h1' : 'h2';
+
   return (
-    <AuthShell title="Sign in" subtitle="Welcome back to FRAMORA.">
+    <>
+      <div className="auth-card-header">
+        <HeadingTag ref={headingRef} tabIndex={-1} className="auth-card-title focus:outline-none">
+          Welcome back
+        </HeadingTag>
+        <p className="auth-card-subtitle">Sign in to continue with FRAMORA.</p>
+      </div>
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <Alert tone={mfaEnrollmentRequired ? 'warn' : 'danger'}>{error}</Alert>}
         {resendNotice && <Alert tone="success">{resendNotice}</Alert>}
@@ -350,6 +377,7 @@ export function SignIn() {
               setMfaNeeded(false);
             }}
             placeholder="you@company.com"
+            className="auth-input"
           />
         </Field>
         <Field label="Password">
@@ -365,6 +393,8 @@ export function SignIn() {
             visible={showPassword}
             onToggleVisible={() => setShowPassword((v) => !v)}
             toggleLabel={showPassword ? 'Hide characters' : 'Reveal characters'}
+            inputClassName="auth-input"
+            splitTheme
           />
         </Field>
         {mfaNeeded && (
@@ -377,7 +407,7 @@ export function SignIn() {
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="123456"
-                className="font-mono tracking-[0.25em]"
+                className="auth-input font-mono tracking-[0.25em]"
                 autoFocus
               />
             </Field>
@@ -387,13 +417,13 @@ export function SignIn() {
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
                 placeholder="ABCD-EFGH-IJKL"
-                className="font-mono tracking-[0.12em]"
+                className="auth-input font-mono tracking-[0.12em]"
                 autoFocus
               />
             </Field>
           )
         )}
-        <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} disabled={busy}>
+        <Button type="submit" variant="primary" size="lg" className="w-full auth-primary-btn" loading={busy} disabled={busy}>
           {mfaNeeded ? 'Verify and continue' : 'Sign in'}
         </Button>
         {mfaNeeded && !mfaEnrollmentRequired && (
@@ -401,28 +431,37 @@ export function SignIn() {
             <button
               type="button"
               onClick={() => { setUseRecovery(!useRecovery); setError(null); }}
-              className="text-[12px] text-muted hover:text-ink underline decoration-line underline-offset-2"
+              className="auth-inline-link text-[12px]"
             >
               {useRecovery ? 'Use 6-digit authenticator code instead' : 'Lost your authenticator? Use a single-use recovery code'}
             </button>
           </div>
         )}
-        <div className="flex items-center justify-between text-[12.5px] text-muted pt-1">
-          <Link to="/forgot-password" className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">
+        <div className="auth-card-footer">
+          <Link to="/forgot-password" className="auth-inline-link">
             Forgot password?
           </Link>
           <span>
-            No account? <Link to="/signup" state={location.state} className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Create one</Link>
+            No account?{' '}
+            <Link to={{ pathname: '/signup', search: location.search }} state={location.state} className="auth-inline-link">
+              Create one
+            </Link>
           </span>
         </div>
       </form>
-    </AuthShell>
+    </>
   );
 }
 
 type SignUpTouched = { displayName?: boolean; email?: boolean; password?: boolean; confirm?: boolean };
 
-export function SignUp() {
+function SignUpCard({
+  active,
+  headingRef,
+}: {
+  active: boolean;
+  headingRef: React.Ref<HTMLHeadingElement>;
+}) {
   const [form, setForm] = useState({ displayName: '', email: '', password: '', confirm: '' });
   const [touched, setTouched] = useState<SignUpTouched>({});
   const [submittedOnce, setSubmittedOnce] = useState(false);
@@ -464,7 +503,7 @@ export function SignUp() {
               : undefined,
       email:
         !trimmedEmail
-          ? 'Enter your work email address'
+          ? 'Enter your email address'
           : !EMAIL_RE.test(trimmedEmail)
             ? 'Enter a valid email address'
             : undefined,
@@ -601,9 +640,17 @@ export function SignUp() {
     }
   };
 
+  const HeadingTag = active ? 'h1' : 'h2';
+
   if (pendingVerificationEmail) {
     return (
-      <AuthShell title="Verify your email" subtitle="Confirm your email address before entering FRAMORA.">
+      <>
+        <div className="auth-card-header">
+          <HeadingTag ref={headingRef} tabIndex={-1} className="auth-card-title focus:outline-none">
+            Verify your email
+          </HeadingTag>
+          <p className="auth-card-subtitle">Confirm your email address before entering FRAMORA.</p>
+        </div>
         <div className="space-y-4">
           <Alert tone="info" title="Confirmation required">
             If <strong>{pendingVerificationEmail}</strong> is eligible for registration, we have sent a confirmation link. Open that link to verify your address and activate your workspace.
@@ -616,14 +663,14 @@ export function SignUp() {
             type="button"
             variant="primary"
             size="lg"
-            className="w-full"
+            className="w-full auth-primary-btn"
             onClick={resendConfirmation}
             loading={resending}
             disabled={resendCooldown > 0 || resending}
           >
             {resendCooldown > 0 ? `Resend confirmation email (${resendCooldown}s)` : 'Resend confirmation email'}
           </Button>
-          <div className="flex items-center justify-between pt-1 text-[12.5px]">
+          <div className="auth-card-footer">
             <button
               type="button"
               onClick={() => {
@@ -631,21 +678,37 @@ export function SignUp() {
                 setResendFeedback(null);
                 setError(null);
               }}
-              className="text-muted hover:text-ink underline decoration-line underline-offset-2"
+              className="auth-inline-link"
             >
               Use a different email
             </button>
-            <Link to="/signin" state={location.state} className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">
+            <Link to={{ pathname: '/signin', search: location.search }} state={location.state} className="auth-inline-link">
               Back to sign in
             </Link>
           </div>
         </div>
-      </AuthShell>
+      </>
     );
   }
 
+  const strengthLevel = Math.max(1, Math.min(4, strength.score));
+  const strengthToneClass =
+    strength.score <= 1
+      ? 'is-weak'
+      : strength.score === 2
+        ? 'is-fair'
+        : strength.score === 3
+          ? 'is-good'
+          : 'is-strong';
+
   return (
-    <AuthShell title="Create your account" subtitle="Start creating with FRAMORA beta.">
+    <>
+      <div className="auth-card-header">
+        <HeadingTag ref={headingRef} tabIndex={-1} className="auth-card-title focus:outline-none">
+          Create your account
+        </HeadingTag>
+        <p className="auth-card-subtitle">Start creating with FRAMORA.</p>
+      </div>
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <Alert tone="danger">{error}</Alert>}
         <Field label="Display name" error={visibleErrors.displayName}>
@@ -658,9 +721,10 @@ export function SignUp() {
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
             onBlur={() => setTouched((t) => ({ ...t, displayName: true }))}
             placeholder="Your name"
+            className="auth-input"
           />
         </Field>
-        <Field label="Work email" error={visibleErrors.email}>
+        <Field label="Email address" error={visibleErrors.email}>
           <Input
             type="email"
             required
@@ -669,6 +733,7 @@ export function SignUp() {
             onChange={(e) => setForm({ ...form, email: e.target.value })}
             onBlur={() => setTouched((t) => ({ ...t, email: true }))}
             placeholder="you@company.com"
+            className="auth-input"
           />
         </Field>
         <Field
@@ -688,23 +753,17 @@ export function SignUp() {
             visible={showPassword}
             onToggleVisible={() => setShowPassword((v) => !v)}
             toggleLabel={showPassword ? 'Hide characters' : 'Reveal characters'}
+            inputClassName="auth-input"
+            splitTheme
           />
           {form.password.length > 0 && (
-            <div className="mt-2 space-y-1">
-              <div className="flex gap-1" aria-hidden="true">
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={cx(
-                      'h-1 flex-1 rounded-full transition-colors',
-                      i < strength.score
-                        ? strength.score <= 1 ? 'bg-danger' : strength.score === 2 ? 'bg-warn' : 'bg-success'
-                        : 'bg-hover',
-                    )}
-                  />
-                ))}
+            <div className="mt-2 space-y-1.5">
+              <div className="auth-strength-track" aria-hidden="true">
+                <div className={cx('auth-strength-bar', `is-score-${strengthLevel}`, strengthToneClass)} />
               </div>
-              <p className="text-[11.5px] text-muted">{strength.label}</p>
+              <p className="auth-strength-label" aria-live="polite">
+                {strength.label}
+              </p>
             </div>
           )}
         </Field>
@@ -719,21 +778,176 @@ export function SignUp() {
             visible={showConfirm}
             onToggleVisible={() => setShowConfirm((v) => !v)}
             toggleLabel={showConfirm ? 'Hide confirmation characters' : 'Reveal confirmation characters'}
+            inputClassName="auth-input"
+            splitTheme
           />
         </Field>
-        <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} disabled={busy}>
+        <Button type="submit" variant="primary" size="lg" className="w-full auth-primary-btn" loading={busy} disabled={busy}>
           Create workspace
         </Button>
-        <p className="mt-4 text-[11.5px] leading-5 text-muted">
-          By continuing you agree that uploaded references must be material you have the rights to use. FRAMORA does not republish or reuse
-          your private media.
-        </p>
-        <div className="pt-1 text-center text-[12.5px] text-muted">
-          Already have an account? <Link to="/signin" state={location.state} className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent">Sign in</Link>
+        <div className="auth-card-footer is-centered">
+          <span>
+            Already have an account?{' '}
+            <Link to={{ pathname: '/signin', search: location.search }} state={location.state} className="auth-inline-link">
+              Sign in
+            </Link>
+          </span>
         </div>
       </form>
-    </AuthShell>
+    </>
   );
+}
+
+function AuthSplitExperience({ fallbackMode = 'signin' }: { fallbackMode?: AuthMode }) {
+  const location = useLocation();
+  const mode: AuthMode =
+    location.pathname === '/signup'
+      ? 'signup'
+      : location.pathname === '/signin'
+        ? 'signin'
+        : fallbackMode;
+  const isSignup = mode === 'signup';
+
+  const [prevMode, setPrevMode] = useState<AuthMode>(mode);
+  const [outgoingMode, setOutgoingMode] = useState<AuthMode | null>(null);
+  const [mobileTransition, setMobileTransition] = useState<'none' | 'to-signup' | 'to-signin'>('none');
+  const cardRef = useRef<HTMLDivElement>(null);
+  const signInFaceRef = useRef<HTMLDivElement>(null);
+  const signUpFaceRef = useRef<HTMLDivElement>(null);
+  const signInHeadingRef = useRef<HTMLHeadingElement>(null);
+  const signUpHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  if (prevMode !== mode) {
+    const previousMode = prevMode;
+    setPrevMode(mode);
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isDesktop =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(min-width: 1024px)').matches;
+
+    if (!reducedMotion && isDesktop) {
+      // Keep the departing face mounted while the 3D card rotates so both sides stay visible.
+      setOutgoingMode(previousMode);
+      setMobileTransition('none');
+    } else {
+      setOutgoingMode(null);
+      setMobileTransition(reducedMotion ? 'none' : mode === 'signup' ? 'to-signup' : 'to-signin');
+    }
+  }
+
+  const transitionHandledInitialRef = useRef(mode);
+
+  useEffect(() => {
+    if (transitionHandledInitialRef.current === mode) return;
+    transitionHandledInitialRef.current = mode;
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isDesktop =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(min-width: 1024px)').matches;
+
+    const settleTimer = window.setTimeout(() => {
+      setOutgoingMode(null);
+      setMobileTransition('none');
+    }, reducedMotion ? 0 : isDesktop ? 640 : 280);
+
+    const focusDelay = reducedMotion ? 0 : isDesktop ? 590 : 270;
+    const focusTimer = window.setTimeout(() => {
+      const activeFace = mode === 'signup' ? signUpFaceRef.current : signInFaceRef.current;
+      const targetHeading = mode === 'signup' ? signUpHeadingRef.current : signInHeadingRef.current;
+      if (activeFace && document.activeElement && activeFace.contains(document.activeElement)) {
+        return;
+      }
+      targetHeading?.focus({ preventScroll: true });
+    }, focusDelay);
+
+    return () => {
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(focusTimer);
+    };
+  }, [mode]);
+
+  const showSignInFace = !isSignup || outgoingMode === 'signin';
+  const showSignUpFace = isSignup || outgoingMode === 'signup';
+
+  return (
+    <div className="auth-split-root">
+      <div className="auth-split-grid">
+        <AuthBrandPanel />
+        <main id="main-content" tabIndex={-1} className="auth-right-panel focus:outline-none" aria-label="Authentication">
+          <div className="auth-right-topbar">
+            <Link to="/" className="auth-back-link">
+              <Icon.arrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Back to overview</span>
+            </Link>
+          </div>
+          <div className="auth-card-stage">
+            <div className="auth-card-scene">
+              <div
+                ref={cardRef}
+                onTransitionEnd={(e) => {
+                  if (e.target === cardRef.current && e.propertyName === 'transform') {
+                    setOutgoingMode(null);
+                  }
+                }}
+                className={cx(
+                  'auth-card',
+                  isSignup && 'is-signup',
+                  mobileTransition === 'to-signup' && 'is-mobile-to-signup',
+                  mobileTransition === 'to-signin' && 'is-mobile-to-signin',
+                )}
+              >
+                {showSignInFace && (
+                  <div
+                    ref={signInFaceRef}
+                    className="auth-card-face auth-card-front"
+                    aria-hidden={isSignup}
+                    inert={isSignup || undefined}
+                    data-auth-face="signin"
+                  >
+                    <SignInCard active={!isSignup} headingRef={signInHeadingRef} />
+                  </div>
+                )}
+                {showSignUpFace && (
+                  <div
+                    ref={signUpFaceRef}
+                    className="auth-card-face auth-card-back"
+                    aria-hidden={!isSignup}
+                    inert={!isSignup || undefined}
+                    data-auth-face="signup"
+                  >
+                    <SignUpCard active={isSignup} headingRef={signUpHeadingRef} />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** Keeps the split-screen flip card mounted across /signin and /signup route transitions. */
+export function AuthSplitRoute() {
+  return <AuthSplitExperience />;
+}
+
+export function SignIn() {
+  return <AuthSplitExperience fallbackMode="signin" />;
+}
+
+export function SignUp() {
+  return <AuthSplitExperience fallbackMode="signup" />;
 }
 
 export function ForgotPassword() {
