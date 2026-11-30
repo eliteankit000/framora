@@ -979,3 +979,27 @@ The standalone `tests/security-batch-a.ts` and `tests/mfa-crypto.test.ts` have t
 7. The feature catalogue is source-derived, but the linked test cases are proposed coverage until implemented and executed.
 
 **Final QA disposition: DOCUMENT CREATED; TEST EXECUTION NOT PERFORMED; PRODUCTION READINESS NOT ESTABLISHED.**
+
+
+---
+
+## Test Verification Record — 2026-11-30 (Reverse Engineering V2 + Security Blockers + Regression)
+
+### Newly Added Suites
+- `tests/reverse-engineering-mode.test.ts` — Verifies:
+  1. Honest capability probe (`ffmpeg`/`ffprobe` + `PIL`/`numpy`/`scipy` measured; `cv2`, `scenedetect`, `faster_whisper`, `demucs`, OCR, `yt-dlp` honestly unavailable; subtitle regions marked `inferred`).
+  2. Release gate / kill switch / internal-only vs public authorization (`access.ts`).
+  3. **B-01**: Direct raw `INSERT`/`UPDATE` to `'published'` rejected by DB trigger; `409` returned on unverified publish routes.
+  4. **B-02 & C-02**: Cross-project (`403`), quarantined (`400`), non-existent assets rejected without internal error/stack disclosure.
+  5. **C-01**: Child process env scrub (`buildChildProcessEnv`) verified with secret env vars excluded from spawned subprocesses.
+  6. Multi-video reference upload + forensic worker analysis (synthetic fast-cut `#FF3B30`/`#1E90FF` vs warm slow-pace clips), provenance citations, cross-video pacing conflict detection, contact sheet PNG artifact generation.
+  7. Deterministic 10.00s `9:16` (`720x1280`) preview MP4 + storyboard + poster verified via `runStrictMediaQa`.
+  8. Prompt-to-diff proposal generation, `409` stale `expectedBaseHash` optimistic concurrency lock, revision rollback, Personal Video Template pinning immutable style revision, Create & Edit recipe linkage.
+  9. Curated public catalog submission, MFA admin verification & publish, Range stream + signed `/api/public/styles` stream, and Chromium Playwright E2E (3-mode selector, left-side multi-video upload, Style Lab right panel, isolated attachment state across modes).
+- `tests/re-mode-pg16-rls.test.ts` — Verifies migration `023_reverse_engineering_mode.sql` against live embedded **PostgreSQL 16.16**: `FORCE ROW LEVEL SECURITY` across all `re_*` tables under least-privilege roles (`framora_api`, `framora_worker`, `framora_runner`), revision `UPDATE`/`DELETE` immutability triggers, missing tenant fail-closed behavior, and B-01 `verify_re_style_submission` + `transition_style_status` RPC flow.
+
+### Pre-Existing Test Maintenance Notes
+- `tests/composer-mode-selector.test.ts`: Updated from 2 modes to 3 modes (`Create | Edit | Reverse Engineering`), zero `Chat` mode, waiting for `[data-modes-loading="false"]`.
+- `tests/create-mode-phase1-selector.test.ts` & `tests/edit-mode-e1-selector.test.ts`: Updated option-count expectations (`3` workspace modes).
+- `tests/create-mode-full-pipeline.test.ts` & `tests/create-mode-e2e-chromium.test.ts`: Updated `minimal-motion` test fixture seeding to follow B-01 verified style publication instead of raw `INSERT ... status='published'`.
+- `tests/security-slice.mjs`: Fixed swallowed exception bug (`catch (err) -> exitCode = 1`), migrated `sty_slice` fixture to isolated-verified publication, and aligned stale `404` assertion on `/video/prepare` to `render.ts`'s `409 STYLE_NOT_PUBLISHED`.

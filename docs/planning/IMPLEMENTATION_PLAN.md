@@ -1327,3 +1327,20 @@ No post-launch item should weaken core isolation, billing integrity, approval, r
 - **Validation performed:** document structure, repository path conventions and source inventory were checked; this document does not claim application tests, deployment tests, load tests or independent security certification.
 
 **Required next action:** provide the original FRAMORA planning conversation export, plus the missing billing/credits and test specifications if they exist. Reconcile them against this draft before marking the plan complete or treating its backlog as the final approved engineering schedule.
+
+
+---
+
+## Reverse Engineering Mode (V2 / FRM-051) Implementation Phase Record — 2026-11-30
+
+| Milestone | Scope Implemented | Verification | Status |
+| :--- | :--- | :--- | :--- |
+| RE-001 Baseline & Security Blockers | Remediated B-01 (`023`, `styles.ts`, `admin-styles.ts`), B-02 & C-02 (`references.ts`), C-01 (`qa-verifier.ts`), verified C-03 (`sameOriginGuard`); fixed `security-slice.mjs` failure propagation | `npm run test:security`, `tests/security-csrf-request-id.test.ts`, `tests/reverse-engineering-mode.test.ts` | DONE |
+| RE-002 Schema & RLS | Added migration `023_reverse_engineering_mode.sql`: 11 `re_*` tables (`FORCE ROW LEVEL SECURITY`), immutability triggers, 4-mode CHECK constraints, `verify_re_style_submission` RPC | `tests/re-mode-pg16-rls.test.ts` (PG 16.16), `tests/create-mode-pg16-rls.test.ts`, `tests/edit-mode-pg16-rls.test.ts` | DONE |
+| RE-003 Access & Capability Registry | Implemented `capabilities.ts` (25-item measured/inferred/unavailable registry) and `access.ts` (`resolveReverseEngineeringAccessTx`, release gate helpers) | `tests/reverse-engineering-mode.test.ts` | DONE |
+| RE-004 Multi-Video Forensic Worker | Built Python (`reverse_analyze.py`) + TypeScript (`analyzer-worker.ts`) + `aggregator.ts`; wired worker polling in `server/lib/jobs.ts` | `tests/reverse-engineering-mode.test.ts` | DONE |
+| RE-005 Edit AST & 10s 9:16 Preview | Implemented `edit-ast.ts`, `preview-renderer.ts` (bounded `engine.ts` + `qa-verifier.ts` 10s `9:16` demo MP4, storyboard, poster) | `tests/reverse-engineering-mode.test.ts` (`runStrictMediaQa` verified 10.0s, `720x1280`) | DONE |
+| RE-006 Prompt-to-Diff & Revisions | Implemented `refiner.ts` + immutable `re_style_profile_revisions` + `expectedBaseHash` 409 lock + rollback | `tests/reverse-engineering-mode.test.ts`, `tests/re-mode-pg16-rls.test.ts` | DONE |
+| RE-007 Templates, Catalog & Composer | Implemented `re_personal_video_templates`, Create/Edit `apply` bridges, `re_style_submissions` admin workflow, `/api/reverse-engineering/*` routes, `/messages` & `/mode` wiring | `tests/reverse-engineering-mode.test.ts`, `tests/step5-composer-styles-attachments.test.ts`, `tests/create-mode-full-pipeline.test.ts`, `tests/edit-mode-full-pipeline.test.ts` | DONE |
+| RE-008 Frontend Style Lab & Upload | Added 3rd mode to `ComposerModeSelector.tsx`, left-side `ReverseReferenceUploadControl.tsx`, isolated `reRefs` in `Composer.tsx`, `ReverseEngineeringPanel.tsx` in `RightPanel.tsx`, auto-open in `ClaudeCodeShell.tsx` | `npm run design:check`, `npm run typecheck`, `npm run build`, Chromium E2E tests | DONE |
+| RE-009 & RE-010 Verification & Docs | Full regression sweep + PG16 RLS suite + canonical doc synchronization | All RE, Create, Edit, Security, Style, & Landing tests passing | DONE |

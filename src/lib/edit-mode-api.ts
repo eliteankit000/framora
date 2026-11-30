@@ -23,8 +23,8 @@ export const editModeApi = {
     api.get<{ context: any }>(`/api/edit/context${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
   getSession: (conversationId: string) =>
     api.get<{ conversation: any; session: any; context: any }>(`/api/edit/sessions/${encodeURIComponent(conversationId)}`),
-  switchMode: (conversationId: string, mode: 'create' | 'edit') =>
-    api.patch<{ mode: 'create' | 'edit'; conversationId: string; projectId: string; context: any }>(
+  switchMode: (conversationId: string, mode: 'create' | 'edit' | 'reverse_engineering') =>
+    api.patch<{ mode: 'create' | 'edit' | 'reverse_engineering'; conversationId: string; projectId: string; context: any }>(
       `/api/composer/sessions/${encodeURIComponent(conversationId)}/mode`,
       { mode },
     ),

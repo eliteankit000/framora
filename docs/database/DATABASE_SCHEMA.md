@@ -1574,3 +1574,32 @@ Do not assume a `CHECK` constraint can compare another table's row or guarantee 
 - [ ] Original planning conversation/export reviewed.
 - [ ] Product/security/finance/legal owners approve open decisions.
 - [ ] PostgreSQL/Supabase implementation and RLS tested in isolated staging.
+
+
+---
+
+## Migration `023_reverse_engineering_mode.sql` — Schema Record (2026-11-30)
+
+### Altered Objects
+- `public.users`: Added `reverse_engineering_mode_enabled BOOLEAN NOT NULL DEFAULT FALSE`.
+- `public.conversations.active_composer_mode`, `public.cm_orchestrator_sessions.active_mode`, `public.em_orchestrator_sessions.active_mode`: CHECK constraints updated to `('general', 'create', 'edit', 'reverse_engineering')`.
+- `public.animation_styles`: Added `style_origin TEXT NOT NULL DEFAULT 'skill_package' CHECK (style_origin IN ('skill_package', 'reverse_engineering'))` and `source_re_submission_id TEXT`.
+- `public.settings`: Seeded default release flags (`re_mode_internal_only = 'false'`, `re_mode_public_enabled = 'true'`, `re_mode_kill_switch = 'false'`, `re_public_catalog_enabled = 'true'`).
+
+### New Tables (All with `ENABLE` & `FORCE ROW LEVEL SECURITY`)
+1. `public.re_analysis_sets` — Multi-video analysis containers (`mode_goal`, `target_aspect_ratio`, `status`, `recurrence_report_json`, `conflicts_json`, `limitations_json`, `capability_snapshot_json`, `active_style_profile_id`).
+2. `public.re_analysis_sources` — Attached reference videos per set (`asset_id`, `source_role`, FFprobe metrics, `has_vfr`, `rotation_deg`, `per_video_analysis_json`, `rights_confirmed`, `scan_status`).
+3. `public.re_analysis_jobs` — Durable queued jobs (`full_analysis`, `preview_render`, `prompt_refinement`) with stage progress, lease tokens, idempotency unique index, and credit reservation FK.
+4. `public.re_analysis_artifacts` — Diagnostic visual/audio artifacts (`contact_sheet`, `motion_strip`, `keyframe`, `waveform`, `shot_timeline`, `preview_*`, `qa_report`).
+5. `public.re_style_profiles` — Private `My Styles` headers (`visibility`, `status`, `current_revision_id`, `approved_revision_id`, `latest_preview_id`, `published_style_id`, `linked_em_recipe_id`, `linked_ref_profile_id`).
+6. `public.re_style_profile_revisions` — **Append-only immutable** Edit AST snapshots (`edit_ast_json`, `evidence_ledger_json`, `diff_from_prev_json`, `expected_base_hash`, `content_hash`). Protected by `trg_immutable_re_style_revisions`.
+7. `public.re_style_previews` — Enforced 10s `9:16` demo previews (`target_duration_sec = 10`, `aspect_ratio = '9:16'`, `measured_duration_sec`, `video_storage_key`, `storyboard_storage_key`, `poster_storage_key`, `qa_passed`).
+8. `public.re_style_change_proposals` — Prompt-to-diff typed `patch_ops_json` proposals (`base_revision_id`, `expected_base_hash`, `proposal_source`).
+9. `public.re_personal_video_templates` — Separate reusable structure headers pinned to style revisions (`source_style_profile_id`, `source_style_revision_id`, `source_style_hash`, `default_aspect_ratio`, `target_duration_sec`).
+10. `public.re_personal_video_template_revisions` — **Append-only immutable** template structure revisions. Protected by `trg_immutable_re_template_revisions`.
+11. `public.re_style_submissions` — Optional curated public catalog submissions (`rights_attested`, `original_demo_verified`, `preview_id`, `status`, `animation_style_id`, `reviewer_id`).
+
+### Security Triggers & RPCs
+- `trg_fn_protect_style_status()`: Hardened case-insensitive B-01 trigger preventing direct `INSERT` or unverified `UPDATE` to `VERIFIED`/`PUBLISHED`.
+- `transition_style_status(...)`: Hardened `SECURITY DEFINER` status transition helper validating verification attestations.
+- `verify_re_style_submission(...)`: `SECURITY DEFINER` RPC callable by `framora_api` allowing curated catalog verification of attested 10s `9:16` demo submissions.

@@ -221,7 +221,7 @@ test('Phase 1: Internal-only gate, left-side Composer mode selector, mode switch
     if (fs.existsSync(CHROME_PATH) && fs.existsSync(path.join(distDir, 'index.html'))) {
       const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
       try {
-        // Public user sees ONLY 2 mode items (Create & Edit), both disabled & marked Internal only (NO Chat mode)
+        // Public user sees Create & Edit disabled & marked Internal only, and Reverse Engineering enabled (NO Chat mode)
         const pubCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const pubPage = await pubCtx.newPage();
         await pubPage.goto(`${baseUrl}/signin`, { waitUntil: 'networkidle' });
@@ -233,9 +233,8 @@ test('Phase 1: Internal-only gate, left-side Composer mode selector, mode switch
         await pubPage.waitForURL('**/legacy-ui');
         const pubSelector = pubPage.getByTestId('composer-mode-selector');
         await pubSelector.waitFor({ timeout: 10_000 });
-        assert.ok((await pubSelector.textContent())?.includes('Create'));
         await pubSelector.click();
-        assert.equal(await pubPage.getByRole('menuitemradio').count(), 2);
+        assert.equal(await pubPage.getByRole('menuitemradio').count(), 3);
         assert.equal(await pubPage.getByTestId('composer-mode-option-chat').count(), 0);
         const createOpt = pubPage.getByTestId('composer-mode-option-create');
         await createOpt.waitFor({ timeout: 5_000 });
@@ -245,7 +244,7 @@ test('Phase 1: Internal-only gate, left-side Composer mode selector, mode switch
         await pubPage.keyboard.press('Escape');
         await pubCtx.close();
 
-        // Internal tester sees two-mode selector (Create | Edit), can confirm Create & use prompts
+        // Internal tester sees three-mode selector (Create | Edit | Reverse Engineering), can confirm Create & use prompts
         const intCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const intPage = await intCtx.newPage();
         await intPage.goto(`${baseUrl}/signin`, { waitUntil: 'networkidle' });
@@ -258,7 +257,7 @@ test('Phase 1: Internal-only gate, left-side Composer mode selector, mode switch
         const selectorBtn = intPage.getByTestId('composer-mode-selector');
         await selectorBtn.waitFor({ timeout: 10_000 });
         await selectorBtn.click();
-        assert.equal(await intPage.getByRole('menuitemradio').count(), 2);
+        assert.equal(await intPage.getByRole('menuitemradio').count(), 3);
         await intPage.getByRole('menuitemradio', { name: /^Create/i }).click();
         await intPage.getByTestId('create-mode-suggestions').waitFor({ timeout: 5_000 });
         await intCtx.close();

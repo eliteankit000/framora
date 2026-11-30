@@ -6,6 +6,7 @@ import {
   Play,
   ScrollText,
   Scissors,
+  ScanSearch,
 } from 'lucide-react';
 import { RightPanelTab, FileDiffSummary } from '../types';
 import { DiffViewer } from './DiffViewer';
@@ -13,6 +14,7 @@ import { FileTree } from './FileTree';
 import { PreviewPane } from './PreviewPane';
 import { TerminalPane } from './TerminalPane';
 import { LivePreviewPane } from './LivePreviewPane';
+import { ReverseEngineeringPanel } from './ReverseEngineeringPanel';
 
 interface RightPanelProps {
   isOpen: boolean;
@@ -22,6 +24,13 @@ interface RightPanelProps {
   activeDiff?: FileDiffSummary;
   onCreatePR: () => void;
   isProcessing?: boolean;
+  projectId?: string;
+  reActiveJobId?: string | null;
+  reActiveSetId?: string | null;
+  reActiveStyleId?: string | null;
+  userRole?: 'admin' | 'user';
+  onSelectReStyle?: (styleId: string | null) => void;
+  onToast?: (title: string, description?: string, type?: 'success' | 'info' | 'error') => void;
 }
 
 export const RightPanel: React.FC<RightPanelProps> = ({
@@ -32,6 +41,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   activeDiff,
   onCreatePR,
   isProcessing = false,
+  projectId,
+  reActiveJobId,
+  reActiveSetId,
+  reActiveStyleId,
+  userRole = 'user',
+  onSelectReStyle,
+  onToast,
 }) => {
   const [width, setWidth] = useState(480);
   const [isResizing, setIsResizing] = useState(false);
@@ -94,6 +110,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 ]
               : []),
             {
+              id: 'reverse-engineering',
+              label: 'Style Lab',
+              icon: <ScanSearch size={13} strokeWidth={1.75} style={activeTab === 'reverse-engineering' ? { color: 'var(--cc-accent)' } : undefined} />,
+            },
+            {
               id: 'diff',
               label: 'Changes',
               icon: <SplitSquareHorizontal size={13} strokeWidth={1.75} />,
@@ -151,6 +172,17 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       {/* Tab Content Panes */}
       <div className="flex-1 overflow-hidden relative">
         {activeTab === 'live-preview' && <LivePreviewPane isProcessing={isProcessing} />}
+        {activeTab === 'reverse-engineering' && (
+          <ReverseEngineeringPanel
+            projectId={projectId}
+            activeJobId={reActiveJobId}
+            activeSetId={reActiveSetId}
+            activeStyleId={reActiveStyleId}
+            userRole={userRole}
+            onSelectActiveStyle={onSelectReStyle}
+            onToast={onToast}
+          />
+        )}
         {activeTab === 'diff' && (
           <DiffViewer initialDiff={activeDiff} onCreatePR={onCreatePR} />
         )}

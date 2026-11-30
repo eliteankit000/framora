@@ -30,6 +30,7 @@ import { probeMedia } from './media.ts';
 import { countText } from './text.ts';
 import { CLOUD_RENDER_WORKER_CONFIGURED } from './render-capability.ts';
 import { processNextMediaProbeJob, cleanOrphanAssets, resolveContainedStoragePath } from './media-probe-worker.ts';
+import { processNextReAnalysisJob } from './reverse-engineering/service.ts';
 import { settleReservationTx, releaseReservationTx, expireStaleReservations } from './credits.ts';
 import { authorizeRenderFromApprovedPlanTx, authorizeStoryboardRevisionTx } from './production-plans.ts';
 import { assertStyleCanRenderTx } from './sandbox/sandbox-runner.ts';
@@ -934,6 +935,7 @@ async function tick() {
   running = true;
   try {
     await processNextMediaProbeJob().catch(() => {});
+    await processNextReAnalysisJob(WORKER_ID).catch(() => {});
     if (Math.random() < 0.05) {
       await cleanOrphanAssets().catch(() => {});
     }

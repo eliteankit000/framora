@@ -8,6 +8,7 @@ import {
   setEditModeEntitlementTx,
 } from '../lib/edit-mode/access.ts';
 import { resolveCreateModeAccessTx } from '../lib/create-mode/access.ts';
+import { resolveReverseEngineeringAccessTx } from '../lib/reverse-engineering/access.ts';
 import { EDIT_AGENT_REGISTRY } from '../lib/edit-mode/agents.ts';
 import {
   EditOrchestratorSchemas,
@@ -141,12 +142,12 @@ editModeRouter.patch('/edit/admin/release-gate', requireAdmin, async (req, res, 
 });
 
 /**
- * Two-mode session persistence endpoint ('create' | 'edit' only — requires authorization for target mode).
+ * Three-mode session persistence endpoint ('create' | 'edit' | 'reverse_engineering' — requires authorization for target mode).
  */
 editModeRouter.patch('/composer/sessions/:conversationId/mode', requireVerifiedEmail, async (req, res, next) => {
   const conversationId = String(req.params.conversationId);
-  const parsed = z.object({ mode: z.enum(['create', 'edit']) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Mode must be create or edit' });
+  const parsed = z.object({ mode: z.enum(['create', 'edit', 'reverse_engineering']) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Mode must be create, edit, or reverse_engineering' });
 
   try {
     const out = await withTransaction(
@@ -162,6 +163,12 @@ editModeRouter.patch('/composer/sessions/:conversationId/mode', requireVerifiedE
           const caps = await getEditModeCapabilitiesTx(tx, req.user);
           if (!caps.authorized) {
             throw Object.assign(new Error(caps.reason), { status: 403, code: 'EDIT_MODE_INTERNAL_ONLY' });
+          }
+        }
+        if (parsed.data.mode === 'reverse_engineering') {
+          const reAccess = await resolveReverseEngineeringAccessTx(tx, req.user);
+          if (!reAccess.authorized) {
+            throw Object.assign(new Error(reAccess.reason), { status: 403, code: 'RE_MODE_INTERNAL_ONLY' });
           }
         }
         const conv = await tx.get<any>(

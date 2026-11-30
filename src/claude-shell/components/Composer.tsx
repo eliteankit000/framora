@@ -5,6 +5,7 @@ import {
   Square,
   Upload,
   Sparkles,
+  ScanSearch,
   ChevronDown,
   X,
   Check,
@@ -46,7 +47,9 @@ import { SlashMenu, SLASH_COMMANDS, MENTION_FILES } from './SlashMenu';
 import { ComposerPortal } from './ComposerPortal';
 import { ComposerModeSelector } from './ComposerModeSelector';
 import { EditMediaUploadPanel, type EditUploadCategoryOption } from './EditMediaUploadPanel';
+import { ReverseReferenceUploadControl, type ReSourceRole } from './ReverseReferenceUploadControl';
 import { editStudioApi, publicStylesApi, storageApi, workspaceApi } from '../../lib/api';
+import { reverseEngineeringApi } from '../../lib/reverse-engineering-api';
 
 export type ComposerWorkspaceMode = ApiComposerWorkspaceMode;
 
@@ -59,11 +62,15 @@ interface ComposerProps {
   onChangeComposerMode?: (mode: ComposerWorkspaceMode) => void;
   createModeAuthorized?: boolean;
   editModeAuthorized?: boolean;
+  reverseEngineeringModeAuthorized?: boolean;
   createModeAccess?: ComposerModeAccessState;
   editModeAccess?: ComposerModeAccessState;
+  reverseEngineeringModeAccess?: ComposerModeAccessState;
   composerModesLoading?: boolean;
   onOpenCreateStudio?: () => void;
   onOpenEditStudio?: () => void;
+  onOpenReLab?: () => void;
+  onReJobCreated?: (jobId: string | null, setId: string | null) => void;
   editSelectionLabel?: string | null;
   onSendMessage: (
     text: string,
@@ -139,11 +146,15 @@ export const Composer: React.FC<ComposerProps> = ({
   onChangeComposerMode,
   createModeAuthorized = false,
   editModeAuthorized = false,
+  reverseEngineeringModeAuthorized = false,
   createModeAccess,
   editModeAccess,
+  reverseEngineeringModeAccess,
   composerModesLoading = false,
   onOpenCreateStudio,
   onOpenEditStudio,
+  onOpenReLab,
+  onReJobCreated,
   editSelectionLabel = null,
   onSendMessage,
   onStopStreaming,
@@ -211,22 +222,36 @@ export const Composer: React.FC<ComposerProps> = ({
   const [editUploadPanelOpen, setEditUploadPanelOpen] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
 
-  // Strictly two operating modes ('create' | 'edit') with synchronous ref-backed submit guarantee
+  // Isolated Reverse Engineering multi-video reference state (never carries into Create/Edit modes)
+  const [reRefs, setReRefs] = useState<Array<{ attachment: Attachment; role: ReSourceRole }>>([]);
+  const [reRightsConfirmed, setReRightsConfirmed] = useState(false);
+  const [reAnalyzing, setReAnalyzing] = useState(false);
+
+  // Strictly three operating modes ('create' | 'edit' | 'reverse_engineering') with synchronous ref-backed submit guarantee
   const resolvedCreateAccess: ComposerModeAccessState = createModeAccess ?? {
     authorized: Boolean(createModeAuthorized),
   };
   const resolvedEditAccess: ComposerModeAccessState = editModeAccess ?? {
     authorized: Boolean(editModeAuthorized),
   };
+  const resolvedReAccess: ComposerModeAccessState = reverseEngineeringModeAccess ?? {
+    authorized: Boolean(reverseEngineeringModeAuthorized),
+  };
   const rawUiMode = fromApiComposerMode(composerMode);
   const activeUiMode: ComposerMode =
-    rawUiMode === 'edit' && resolvedEditAccess.authorized
-      ? 'edit'
-      : resolvedCreateAccess.authorized
-        ? 'create'
-        : resolvedEditAccess.authorized
-          ? 'edit'
-          : rawUiMode;
+    rawUiMode === 'reverse_engineering' && resolvedReAccess.authorized
+      ? 'reverse_engineering'
+      : rawUiMode === 'edit' && resolvedEditAccess.authorized
+        ? 'edit'
+        : rawUiMode === 'create' && resolvedCreateAccess.authorized
+          ? 'create'
+          : resolvedCreateAccess.authorized
+            ? 'create'
+            : resolvedEditAccess.authorized
+              ? 'edit'
+              : resolvedReAccess.authorized
+                ? 'reverse_engineering'
+                : rawUiMode;
   const composerModeRef = useRef<ComposerMode>(activeUiMode);
 
   useEffect(() => {
@@ -237,10 +262,16 @@ export const Composer: React.FC<ComposerProps> = ({
     (nextMode: ComposerMode) => {
       if (nextMode === 'create' && !resolvedCreateAccess.authorized) return;
       if (nextMode === 'edit' && !resolvedEditAccess.authorized) return;
+      if (nextMode === 'reverse_engineering' && !resolvedReAccess.authorized) return;
       composerModeRef.current = nextMode;
       onChangeComposerMode?.(toApiComposerMode(nextMode));
     },
-    [onChangeComposerMode, resolvedCreateAccess.authorized, resolvedEditAccess.authorized],
+    [
+      onChangeComposerMode,
+      resolvedCreateAccess.authorized,
+      resolvedEditAccess.authorized,
+      resolvedReAccess.authorized,
+    ],
   );
 
   // Slash / Mention menu state
@@ -1007,39 +1038,239 @@ export const Composer: React.FC<ComposerProps> = ({
       (a.kind === 'broll' || a.kind === 'reference_video' || a.type === 'video' || a.name.match(/\.(mp4|mov|webm|mkv)$/i))
   );
 
+  // Isolated chunked upload handlers for Reverse Engineering multi-video reference dock
+  const uploadReReference = async (tempId: string, file: File, abortCtrl: AbortController) => {
+    const kind = detectKind(file) === 'reference_image' ? 'reference_image' : 'reference_video';
+    try {
+      const intentRes = await storageApi.createUploadIntent({
+        filename: file.name,
+        size: file.size,
+        mimeType: file.type || (kind === 'reference_image' ? 'image/png' : 'video/mp4'),
+        kind,
+        conversationId,
+        projectId,
+      });
+      const chunkSize = intentRes.chunkSize || 5 * 1024 * 1024;
+      let uploadedBytes = 0;
+
+      setReRefs((prev) =>
+        prev.map((r) =>
+          r.attachment.id === tempId
+            ? { ...r, attachment: { ...r.attachment, ticketId: intentRes.ticketId, uploadUrl: intentRes.uploadUrl, confirmUrl: intentRes.confirmUrl } }
+            : r,
+        ),
+      );
+
+      while (uploadedBytes < file.size) {
+        if (abortCtrl.signal.aborted) throw new DOMException('Upload aborted', 'AbortError');
+        const start = uploadedBytes;
+        const end = Math.min(start + chunkSize, file.size);
+        await storageApi.uploadChunk(
+          intentRes.uploadUrl,
+          file.slice(start, end),
+          (loaded) => {
+            const pct = Math.min(99, Math.round(((start + loaded) / file.size) * 100));
+            setReRefs((prev) =>
+              prev.map((r) => (r.attachment.id === tempId ? { ...r, attachment: { ...r.attachment, progress: pct } } : r)),
+            );
+          },
+          abortCtrl.signal,
+          start,
+        );
+        uploadedBytes = end;
+      }
+
+      const confirmRes = await storageApi.confirmUpload(intentRes.confirmUrl);
+      const asset = confirmRes.asset;
+
+      setReRefs((prev) =>
+        prev.map((r) =>
+          r.attachment.id === tempId
+            ? {
+                ...r,
+                attachment: {
+                  ...r.attachment,
+                  id: asset.id,
+                  status: asset.status === 'processing' ? 'processing' : 'ready',
+                  progress: 100,
+                  mime: asset.mime,
+                  url: asset.downloadUrl,
+                  duration: asset.duration ? formatDuration(asset.duration) : undefined,
+                  width: asset.width,
+                  height: asset.height,
+                },
+              }
+            : r,
+        ),
+      );
+
+      if (asset.status === 'processing') {
+        const pollTimer = setInterval(async () => {
+          try {
+            const probeRes = await storageApi.getAssetStatus(asset.id);
+            const probed = probeRes.asset;
+            if (probed.status === 'ready') {
+              clearInterval(pollTimer);
+              setReRefs((prev) =>
+                prev.map((r) =>
+                  r.attachment.id === asset.id
+                    ? {
+                        ...r,
+                        attachment: {
+                          ...r.attachment,
+                          status: 'ready',
+                          duration: probed.duration ? formatDuration(probed.duration) : undefined,
+                          width: probed.width,
+                          height: probed.height,
+                        },
+                      }
+                    : r,
+                ),
+              );
+            } else if (probed.status === 'rejected') {
+              clearInterval(pollTimer);
+              setReRefs((prev) =>
+                prev.map((r) =>
+                  r.attachment.id === asset.id
+                    ? { ...r, attachment: { ...r.attachment, status: 'error', error: probed.error || 'Media validation failed' } }
+                    : r,
+                ),
+              );
+            }
+          } catch {}
+        }, 1200);
+        setTimeout(() => clearInterval(pollTimer), 45000);
+      }
+    } catch (err: any) {
+      if (abortCtrl.signal.aborted) {
+        setReRefs((prev) => prev.filter((r) => r.attachment.id !== tempId));
+        return;
+      }
+      setReRefs((prev) =>
+        prev.map((r) =>
+          r.attachment.id === tempId
+            ? { ...r, attachment: { ...r.attachment, status: 'error', error: err.message || 'Upload failed' } }
+            : r,
+        ),
+      );
+    }
+  };
+
+  const handleReAddFiles = (files: FileList) => {
+    const fileArr = Array.from(files);
+    for (const f of fileArr) {
+      if (reRefs.length >= 8) break;
+      const tempId = `reup-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const abortCtrl = new AbortController();
+      const att: Attachment = {
+        id: tempId,
+        name: f.name,
+        size: formatFileSize(f.size),
+        type: f.type.startsWith('image/') ? 'image' : 'video',
+        kind: f.type.startsWith('image/') ? 'reference_image' : 'reference_video',
+        rawFile: f,
+        mime: f.type || undefined,
+        status: 'uploading',
+        progress: 0,
+        abortController: abortCtrl,
+      };
+      setReRefs((prev) => [...prev, { attachment: att, role: 'overall' }]);
+      void uploadReReference(tempId, f, abortCtrl);
+    }
+  };
+
+  const handleStartReAnalysis = async () => {
+    const readyRefs = reRefs.filter((r) => r.attachment.status === 'ready');
+    if (readyRefs.length === 0 || !reRightsConfirmed) return;
+    setReAnalyzing(true);
+    try {
+      const created = await reverseEngineeringApi.createSet({
+        title: text.trim() ? text.trim().slice(0, 60) : `Style Set (${readyRefs.length} ref${readyRefs.length > 1 ? 's' : ''})`,
+        notes: text.trim(),
+        projectId: projectId ?? null,
+        conversationId: conversationId ?? null,
+        modeGoal: 'style_and_template',
+        targetAspectRatio: aspectRatio,
+        sources: readyRefs.map((r) => ({
+          assetId: r.attachment.id,
+          role: r.role,
+          rightsConfirmed: reRightsConfirmed,
+        })),
+        autoStart: true,
+      });
+      onReJobCreated?.(created.job?.id ?? null, created.set?.id ?? null);
+      onOpenReLab?.();
+      setReRefs([]);
+    } catch (err: any) {
+      alert(err.message || 'Failed to start reference analysis');
+    } finally {
+      setReAnalyzing(false);
+    }
+  };
+
   // Send validation & submit handler
   const hasUploading = attachments.some((a) => a.status === 'uploading');
   const hasProcessing = attachments.some((a) => a.status === 'processing');
   const hasReadyAttachments = attachments.some((a) => a.status === 'ready' || (!a.status && a.id));
+  const hasReadyReRefs = reRefs.some((r) => r.attachment.status === 'ready');
 
   const noAuthorizedMode =
-    !composerModesLoading && !resolvedCreateAccess.authorized && !resolvedEditAccess.authorized;
+    !composerModesLoading &&
+    !resolvedCreateAccess.authorized &&
+    !resolvedEditAccess.authorized &&
+    !resolvedReAccess.authorized;
   const legacyInlineEditActive = editingMode && activeUiMode === 'create' && !resolvedCreateAccess.authorized;
   const isSendDisabled =
     noAuthorizedMode ||
     isStreaming ||
     hasUploading ||
     hasProcessing ||
-    (legacyInlineEditActive
-      ? !sourceVideoAttachment || !text.trim()
-      : !text.trim() && !hasReadyAttachments);
+    (activeUiMode === 'reverse_engineering'
+      ? !text.trim() && !hasReadyReRefs
+      : legacyInlineEditActive
+        ? !sourceVideoAttachment || !text.trim()
+        : !text.trim() && !hasReadyAttachments);
 
   const getSendDisabledTooltip = () => {
-    if (noAuthorizedMode) return 'Create and Edit modes require internal tester authorization';
+    if (noAuthorizedMode) return 'Create, Edit, and Reverse Engineering modes require authorization';
     if (isStreaming) return 'Scene directing in progress';
     if (hasUploading) return 'Waiting for uploads to finish';
     if (hasProcessing) return 'Validating media attachments (Checking...)';
     if (legacyInlineEditActive && !sourceVideoAttachment) return 'Attach a video to edit before submitting';
     if (legacyInlineEditActive && !text.trim()) return 'Describe what changes you want to apply';
-    if (!text.trim() && !hasReadyAttachments)
+    if (!text.trim() && !(activeUiMode === 'reverse_engineering' ? hasReadyReRefs : hasReadyAttachments)) {
+      if (activeUiMode === 'reverse_engineering') {
+        return 'Add reference videos or ask to extract, preview, or refine an editing style';
+      }
       return activeUiMode === 'edit'
         ? 'Upload footage or describe how you want FRAMORA to edit your video'
         : 'Describe what you want to create, or attach references';
+    }
     return 'Send instruction (Cmd+Enter)';
   };
 
   const handleSubmit = () => {
     if (isSendDisabled) return;
+
+    const latestUiMode = composerModeRef.current;
+    if (latestUiMode === 'reverse_engineering' && resolvedReAccess.authorized) {
+      const readyReAttachments = reRefs.filter((r) => r.attachment.status === 'ready').map((r) => r.attachment);
+      onSendMessage(
+        text.trim() || `Reverse-engineer ${readyReAttachments.length} reference video(s) into a reusable style profile.`,
+        readyReAttachments,
+        {
+          aspectRatio,
+          animationStyle: selectedStyleId,
+          visualMode,
+          editingMode: false,
+          composerMode: 'reverse_engineering',
+          attachmentRoles: Object.fromEntries(reRefs.map((r) => [r.attachment.id, 'reference_video' as EditAssetRole])),
+        },
+      );
+      setText('');
+      setSlashMenuMode(null);
+      return;
+    }
 
     const readyAttachments = attachments.filter((a) => a.status === 'ready' || !a.status);
     const attachmentRoles: Record<string, EditAssetRole> = {};
@@ -1049,7 +1280,6 @@ export const Composer: React.FC<ComposerProps> = ({
       }
     }
 
-    const latestUiMode = composerModeRef.current;
     const effectiveComposerMode: ComposerWorkspaceMode =
       latestUiMode === 'edit' && resolvedEditAccess.authorized
         ? 'edit'
@@ -1123,8 +1353,44 @@ export const Composer: React.FC<ComposerProps> = ({
 
           {/* Inner Prompt Box */}
           <div className="composer-inner-box">
-            {/* Zone 1: Attachment Row */}
-            {(attachments.length > 0 || (editingMode && !sourceVideoAttachment)) && (
+            {/* Left-anchored Multi-Reference Upload Control when Reverse Engineering Mode is active */}
+            {activeUiMode === 'reverse_engineering' && resolvedReAccess.authorized && (
+              <ReverseReferenceUploadControl
+                stagedRefs={reRefs}
+                rightsConfirmed={reRightsConfirmed}
+                onToggleRights={setReRightsConfirmed}
+                onAddFiles={handleReAddFiles}
+                onChangeRole={(id, nextRole) =>
+                  setReRefs((prev) => prev.map((r) => (r.attachment.id === id ? { ...r, role: nextRole } : r)))
+                }
+                onRemoveRef={(id) =>
+                  setReRefs((prev) => {
+                    const target = prev.find((r) => r.attachment.id === id);
+                    target?.attachment.abortController?.abort();
+                    return prev.filter((r) => r.attachment.id !== id);
+                  })
+                }
+                onRetryRef={(att) => {
+                  if (att.rawFile) {
+                    const ctrl = new AbortController();
+                    setReRefs((prev) =>
+                      prev.map((r) =>
+                        r.attachment.id === att.id
+                          ? { ...r, attachment: { ...r.attachment, status: 'uploading', error: undefined, abortController: ctrl } }
+                          : r,
+                      ),
+                    );
+                    void uploadReReference(att.id, att.rawFile, ctrl);
+                  }
+                }}
+                onStartAnalysis={handleStartReAnalysis}
+                analyzing={reAnalyzing}
+                onOpenLabPanel={onOpenReLab}
+              />
+            )}
+
+            {/* Zone 1: Attachment Row (Create / Edit modes) */}
+            {activeUiMode !== 'reverse_engineering' && (attachments.length > 0 || (editingMode && !sourceVideoAttachment)) && (
               <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-1.5 claude-hairline-b">
                 {/* Editing mode "Upload video" slot when no video is attached */}
                 {editingMode && !sourceVideoAttachment && (
@@ -1233,11 +1499,13 @@ export const Composer: React.FC<ComposerProps> = ({
               onChange={handleTextChange}
               onKeyDown={handleKeyDown}
               placeholder={
-                activeUiMode === 'edit'
-                  ? 'Describe what you want FRAMORA to edit...'
-                  : editingMode
-                    ? 'Upload your video, then tell me what to change (cuts, captions, transitions, effects)...'
-                    : placeholder
+                activeUiMode === 'reverse_engineering'
+                  ? 'Upload reference videos on the left, confirm rights, or ask to inspect/refine a style...'
+                  : activeUiMode === 'edit'
+                    ? 'Describe what you want FRAMORA to edit...'
+                    : editingMode
+                      ? 'Upload your video, then tell me what to change (cuts, captions, transitions, effects)...'
+                      : placeholder
               }
               rows={2}
               className="w-full bg-transparent resize-none border-none focus:outline-none text-[14px] leading-relaxed text-[var(--cc-text)] placeholder-[var(--cc-muted)] claude-scroll"
@@ -1400,19 +1668,61 @@ export const Composer: React.FC<ComposerProps> = ({
             </div>
           )}
 
+          {/* Reverse Engineering Mode contextual suggestions */}
+          {resolvedReAccess.authorized && activeUiMode === 'reverse_engineering' && (
+            <div
+              data-testid="re-mode-suggestions"
+              className="flex items-center justify-between gap-2 pb-2 pt-0.5 px-1 border-b border-[var(--cc-border)]/70 flex-wrap"
+            >
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium border border-[var(--cc-accent)]/40 bg-[var(--cc-accent)]/10 text-[var(--cc-text)]">
+                  <ScanSearch size={10} style={{ color: 'var(--cc-accent)' }} />
+                  Reverse Engineering
+                </span>
+                {[
+                  'Extract recurring pacing and color rules across these references.',
+                  'Make the extracted style cuts faster and warmer.',
+                  'Save this extracted style as a Personal Video Template.',
+                ].map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setText(suggestion);
+                      textareaRef.current?.focus();
+                    }}
+                    className="px-2 py-0.5 rounded-md border border-[var(--cc-border)] text-[var(--cc-muted)] hover:text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              {onOpenReLab && (
+                <button
+                  type="button"
+                  onClick={onOpenReLab}
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--cc-border-strong)] text-[var(--cc-text)] hover:bg-[var(--cc-sidebar)] transition-colors shrink-0"
+                >
+                  Open Style Lab
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Toolbar Row */}
           <div
             data-testid="composer-bottom-toolbar"
             className="flex flex-wrap items-center justify-between pt-2 px-1 text-[12.5px] gap-x-2 gap-y-1.5 overflow-visible"
           >
-            {/* Left Group (Two-Mode Selector [Create | Edit], Attach / Media badge, Mode chip, Ratio selector, Editing mode toggle) */}
+            {/* Left Group (Three-Mode Selector [Create | Edit | Reverse Engineering], Attach / Media badge, Mode chip, Ratio selector, Editing mode toggle) */}
             <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0 overflow-visible">
-              {/* 0. Left-side Two-Mode Selector (Create | Edit) */}
+              {/* 0. Left-side Three-Mode Selector */}
               <ComposerModeSelector
                 mode={activeUiMode}
                 onChangeMode={handleSelectWorkspaceMode}
                 createAccess={resolvedCreateAccess}
                 editAccess={resolvedEditAccess}
+                reverseEngineeringAccess={resolvedReAccess}
                 modesLoading={composerModesLoading}
               />
 

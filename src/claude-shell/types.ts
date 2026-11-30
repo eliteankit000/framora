@@ -175,7 +175,7 @@ export interface Message {
   feedback?: 'up' | 'down' | null;
 }
 
-export type RightPanelTab = 'live-preview' | 'diff' | 'files' | 'preview' | 'terminal';
+export type RightPanelTab = 'live-preview' | 'reverse-engineering' | 'diff' | 'files' | 'preview' | 'terminal';
 
 export interface FileTreeNode {
   id: string;
@@ -205,12 +205,12 @@ export interface UserProfile {
 }
 
 /**
- * Strictly two operating modes exposed in FRAMORA Composer: CREATE and EDIT.
- * Chat is the shared writing interface for both modes, never a third mode.
+ * Three operating modes exposed in FRAMORA Composer: CREATE, EDIT, and REVERSE ENGINEERING.
+ * Chat is the shared writing interface across modes, never a standalone mode.
  */
-export type ComposerMode = 'create' | 'edit';
+export type ComposerMode = 'create' | 'edit' | 'reverse_engineering';
 
-export type ApiComposerWorkspaceMode = 'create' | 'edit';
+export type ApiComposerWorkspaceMode = 'create' | 'edit' | 'reverse_engineering';
 
 export interface ComposerModeAccessState {
   authorized: boolean;
@@ -230,22 +230,28 @@ export interface ComposerModeOptionDescriptor {
 export function toApiComposerMode(
   mode: ComposerMode | string | null | undefined,
 ): ApiComposerWorkspaceMode {
-  return mode === 'edit' ? 'edit' : 'create';
+  if (mode === 'edit') return 'edit';
+  if (mode === 'reverse_engineering') return 'reverse_engineering';
+  return 'create';
 }
 
 export function fromApiComposerMode(
   mode: ApiComposerWorkspaceMode | string | null | undefined,
 ): ComposerMode {
-  return mode === 'edit' ? 'edit' : 'create';
+  if (mode === 'edit') return 'edit';
+  if (mode === 'reverse_engineering') return 'reverse_engineering';
+  return 'create';
 }
 
 export function getComposerModeOptions(access?: {
   create?: ComposerModeAccessState;
   edit?: ComposerModeAccessState;
+  reverseEngineering?: ComposerModeAccessState;
   loading?: boolean;
 }): ComposerModeOptionDescriptor[] {
   const createAvailable = Boolean(access?.create?.authorized);
   const editAvailable = Boolean(access?.edit?.authorized);
+  const reAvailable = Boolean(access?.reverseEngineering?.authorized);
   const unavailableBadge = access?.loading ? 'Checking access' : 'Internal only';
 
   return [
@@ -266,6 +272,15 @@ export function getComposerModeOptions(access?: {
       available: editAvailable,
       unavailableBadge: editAvailable ? undefined : unavailableBadge,
       unavailableReason: editAvailable ? undefined : access?.edit?.reason,
+    },
+    {
+      id: 'reverse_engineering',
+      apiMode: 'reverse_engineering',
+      label: 'Reverse Engineering',
+      description: 'Extract editing style rules, ASTs & templates from reference videos',
+      available: reAvailable,
+      unavailableBadge: reAvailable ? undefined : unavailableBadge,
+      unavailableReason: reAvailable ? undefined : access?.reverseEngineering?.reason,
     },
   ];
 }

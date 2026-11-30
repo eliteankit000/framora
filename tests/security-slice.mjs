@@ -104,6 +104,7 @@ async function updateSettings(base, cookie, settings) {
   assert.equal(response.status, 200, `admin settings update failed: ${response.status}`);
 }
 
+let exitCode = 0;
 try {
   assert.deepEqual(parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job_abcdef-1234' }), {
     contractVersion: 1, renderJobId: 'job_abcdef-1234',
@@ -237,10 +238,34 @@ try {
   db.prepare('UPDATE sessions SET mfa_passed=1 WHERE user_id=?').run(owner.user.id);
   db.prepare("INSERT INTO settings(key,value) VALUES('workerPaused','true') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value").run();
   const timestamp = new Date().toISOString();
-  db.prepare("INSERT INTO animation_styles(id,name,slug,category,thumbnail,example_video_key,example_status,status,published_at,created_at,updated_at) VALUES('sty_slice','Slice','slice-style','Motion',?,?,'uploaded','published',?,?,?)")
-    .run(privateThumb, privateExample, timestamp, timestamp, timestamp);
+  const { buildStyleAdapter } = await import(pathToFileURL(path.join(temp, 'server', 'lib', 'style-adapter.ts')).href);
+  const { signSandboxAttestation } = await import(pathToFileURL(path.join(temp, 'server', 'lib', 'sandbox', 'attestation.ts')).href);
+  const cryptoMod = await import('node:crypto');
+  const slicePkgHash = cryptoMod.randomBytes(32).toString('hex');
+  db.prepare(`INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at) VALUES ('ast_slice_pkg', ?, 'other', 'slice.zip', 'slice.zip', 'application/zip', 'application/zip', 512, ?, 'storage/skills/slice.zip', 'ready', ?)`)
+    .run(owner.user.id, slicePkgHash, timestamp);
+  db.prepare(`INSERT INTO animation_skills (id, name, description, version, asset_id, storage_key, checksum, size, status, uploaded_by, created_at, updated_at) VALUES ('skl_slice_pkg', 'Slice Pack', 'Test slice package', '1.0.0', 'ast_slice_pkg', 'storage/skills/slice.zip', ?, 512, 'analyzed', ?, ?, ?)`)
+    .run(slicePkgHash, owner.user.id, timestamp, timestamp);
+  db.prepare("INSERT INTO animation_styles(id,name,slug,category,skill_package_id,thumbnail,example_video_key,example_status,status,published,created_at,updated_at) VALUES('sty_slice','Slice','slice-style','Motion','skl_slice_pkg',?,?,'uploaded','DISCOVERED',FALSE,?,?)")
+    .run(privateThumb, privateExample, timestamp, timestamp);
+  const sliceAdapter = await buildStyleAdapter('sty_slice', { id: owner.user.id, email: owner.user.email });
+  db.prepare(`INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at) VALUES ('ast_slice_out', ?, 'other', 'slice_out.mp4', 'slice_out.mp4', 'video/mp4', 'video/mp4', 1024, 'chk_slice_out', 'storage/styles/private-example.mp4', 'ready', ?)`)
+    .run(owner.user.id, timestamp);
+  const sliceAttestSig = signSandboxAttestation({
+    runId: 'tst_slice_run',
+    styleId: 'sty_slice',
+    isolationType: 'container',
+    packageHash: slicePkgHash,
+    adapterHash: sliceAdapter.adapter_hash,
+    outputAssetId: 'ast_slice_out',
+  });
+  db.prepare(`INSERT INTO style_test_runs (id, style_id, actor_id, status, environment, isolation_type, input_spec, checks_report, output_asset_id, duration_ms, package_hash, adapter_hash, attestation_signature, created_at, updated_at) VALUES ('tst_slice_run', 'sty_slice', ?, 'passed', 'isolated_container', 'container', '{}', '{"overallPass":true}', 'ast_slice_out', 1000, ?, ?, ?, ?, ?)`)
+    .run(owner.user.id, slicePkgHash, sliceAdapter.adapter_hash, sliceAttestSig, timestamp, timestamp);
   db.prepare("INSERT INTO style_tests(id,style_id,status,results,created_at) VALUES('test_isolated_fixture','sty_slice','isolated_verified',?,?)")
     .run(JSON.stringify({ verified: true, verificationBoundary: 'os_network_sandbox', qa: { pass: true } }), timestamp);
+  db.prepare("UPDATE animation_styles SET current_adapter_id = ?, current_adapter_hash = ?, status = 'VERIFIED', verified_at = ?, verified_package_hash = ?, verified_adapter_hash = ?, test_run_id = 'tst_slice_run', updated_at = ? WHERE id = 'sty_slice'")
+    .run(sliceAdapter.id, sliceAdapter.adapter_hash, timestamp, slicePkgHash, sliceAdapter.adapter_hash, timestamp);
+  db.prepare("SELECT transition_style_status('sty_slice', 'PUBLISHED', ?, ?, 'Seeded isolated-verified test style')").get(owner.user.id, owner.user.email);
 
   const publicStylesResponse = await fetch(`${base}/api/animation-styles`, { headers: { cookie: other.cookie } });
   assert.equal(publicStylesResponse.status, 200);
@@ -376,7 +401,7 @@ try {
     method: 'POST', headers: { 'content-type': 'application/json', cookie: owner.cookie },
     body: JSON.stringify({ scriptId: chatResult.script.id, styleId: 'sty_slice', resolution: '1080x1920' }),
   });
-  assert.equal(revokedPrepare.status, 404, 'unpublished styles must be rejected again at production preparation');
+  assert.equal(revokedPrepare.status, 409, 'unpublished styles must be rejected again at production preparation');
   const adminPreview = await fetch(`${base}/api/animation-styles/sty_slice/thumbnail`, { headers: { cookie: owner.cookie } });
   assert.equal(adminPreview.status, 200, 'admin review access should remain available');
   const priorStyleTestCount = Number(db.prepare('SELECT COUNT(*) AS count FROM style_tests WHERE style_id=?').get('sty_slice')?.count ?? 0);
@@ -414,6 +439,9 @@ try {
   assert.equal(env.LANG, 'C');
 
 console.log('Security slice PASS: origin protection, chat ownership/persistence, cloud-render fail-closed behavior, package-test fail-closed behavior, bounded skill inspection, media validation, style publication evidence/privacy, ZIP validation, and subprocess secret filtering.');
+} catch (err) {
+  console.error('Security slice FAILED:', err);
+  exitCode = 1;
 } finally {
   try {
     process.chdir(root);
@@ -442,5 +470,5 @@ console.log('Security slice PASS: origin protection, chat ownership/persistence,
     if (fs.existsSync(dependencyLink)) fs.unlinkSync(dependencyLink);
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   } catch {}
-  process.exit(0);
+  process.exit(exitCode);
 }

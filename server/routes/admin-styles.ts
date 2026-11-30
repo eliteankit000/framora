@@ -548,12 +548,22 @@ adminStylesRouter.post('/styles/:id/publish', (req, res) => {
     return res.status(404).json({ error: 'Animation style not found' });
   }
 
-  if (!style.skill_id) {
-    const blockers: string[] = [];
-    if (style.status !== 'verified' && style.status !== 'VERIFIED') blockers.push(`Style must be verified first (current: ${style.status})`);
-    if (!hasIsolatedStyleVerification(style.id)) blockers.push('A passing isolated style test with recorded OS/network sandbox evidence is required');
-    if (!style.example_video_key) blockers.push('A verified test render or admin-uploaded example MP4 is required');
-    if (blockers.length) return res.status(409).json({ error: 'Publication blocked', blockers });
+  const normStatus = String(style.status || '').toUpperCase();
+  const blockers: string[] = [];
+  if (normStatus !== 'VERIFIED' && normStatus !== 'UNPUBLISHED') {
+    blockers.push(`Style must be verified first (current: ${style.status})`);
+  }
+  if (!style.skill_id && !hasIsolatedStyleVerification(style.id)) {
+    blockers.push('A passing isolated style test with recorded OS/network sandbox evidence is required');
+  }
+  if (style.skill_id && style.status === 'DISCOVERED') {
+    blockers.push('Skill-backed style must complete isolated container verification');
+  }
+  if (!style.skill_id && !style.example_video_key) {
+    blockers.push('A verified test render or admin-uploaded example MP4 is required');
+  }
+  if (blockers.length) {
+    return res.status(409).json({ error: 'Publication blocked', blockers });
   }
 
   // Check pre-publish requirements

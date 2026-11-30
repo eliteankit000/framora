@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
+import { buildChildProcessEnv } from './media.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -86,7 +87,7 @@ export async function runFfprobeJson(filePath: string): Promise<FfprobeJsonResul
   const { stdout } = await execFileAsync(
     'ffprobe',
     ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath],
-    { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 },
+    { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, env: buildChildProcessEnv(process.env) },
   );
   return JSON.parse(stdout || '{}') as FfprobeJsonResult;
 }
@@ -138,7 +139,7 @@ export async function analyzeLoudness(filePath: string): Promise<AudioLoudnessMe
   const { stderr } = await execFileAsync(
     'ffmpeg',
     ['-nostdin', '-v', 'info', '-i', filePath, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-'],
-    { timeout: 45_000, maxBuffer: 4 * 1024 * 1024 },
+    { timeout: 45_000, maxBuffer: 4 * 1024 * 1024, env: buildChildProcessEnv(process.env) },
   );
   return parseLoudnormJsonFromStderr(stderr || '');
 }
@@ -151,7 +152,7 @@ export async function detectFrozenFrames(
   const { stderr } = await execFileAsync(
     'ffmpeg',
     ['-nostdin', '-v', 'info', '-i', filePath, '-vf', `freezedetect=n=${noiseThreshold}:d=${minFreezeSec}`, '-f', 'null', '-'],
-    { timeout: 45_000, maxBuffer: 4 * 1024 * 1024 },
+    { timeout: 45_000, maxBuffer: 4 * 1024 * 1024, env: buildChildProcessEnv(process.env) },
   );
   return parseFreezeDetectFromStderr(stderr || '');
 }

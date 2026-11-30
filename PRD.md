@@ -1395,3 +1395,19 @@ This schedule is not evidence that the work can be completed. A missed gate mean
 | Date | Decision | Evidence | Owner |
 |---|---|---|---|
 | 2026-11-24 | NO-GO on current evidence | Security hold, missing integrations and unverified release gates | Pending owner review |
+
+
+---
+
+## Addendum: Reverse Engineering Mode (V2 / FRM-051) Implementation Status — 2026-11-30
+
+### Owner-Approved Product Decisions Satisfied in Code
+1. Reverse Engineering operates as the third Composer mode (`Create | Edit | Reverse Engineering`) without altering existing Create Mode or Edit Mode workflows or introducing a standalone Chat mode.
+2. Multi-video reference intake appears cleanly on the left side of the Composer prompt box only when Reverse Engineering Mode is active, preserving attachment isolation across modes.
+3. Multi-video aggregation preserves per-video source provenance and separates recurring consensus rules, one-off style traits, and inter-reference conflicts (`pacing`, `color_exposure`, `audio_tempo`).
+4. Every extracted style renders an exact `10` second `9:16` (`720x1280`) preview via the deterministic `engine.ts` renderer on FRAMORA original demo assets, verified by `qa-verifier.ts`.
+5. Private `My Styles`, separate `Personal Video Templates` pinned to immutable style revisions, Create/Edit recipe application, and optional admin-verified curated public catalog submission are implemented end to end.
+
+### Runtime Truth & Current Scope Limits
+- **Active Local/Self-Hosted Environment:** `ffmpeg`/`ffprobe` + Python `3.11.9` (`PIL`, `numpy`, `scipy`) + Chromium Playwright E2E + PostgreSQL 16 RLS (`@embedded-postgres/windows-x64`) + PGlite test harness verified.
+- **Explicitly Reported Unavailable Modules:** `cv2` / `scenedetect` (`shot_boundary` uses FFmpeg + Python L1 RGB/HSV detectors instead), `faster_whisper` (ASR transcript unavailable), `demucs` (vocal/music stem separation unavailable), `rapidocr_onnxruntime` / `easyocr` (text OCR unavailable; subtitle placement bands marked `inferred`), `yt-dlp` external URL extraction (blocked), Docker sandbox daemon (unavailable on Windows host), and external LLM/ElevenLabs/cloud-worker credentials (deterministic planner active in local/test).

@@ -29,6 +29,7 @@ import { billingRouter, razorpayWebhookHandler } from './routes/billing.ts';
 import { renderRouter } from './routes/render.ts';
 import { createModeRouter } from './routes/create-mode.ts';
 import { editModeRouter } from './routes/edit-mode.ts';
+import { reverseEngineeringRouter } from './routes/reverse-engineering.ts';
 import { CLOUD_RENDER_WORKER_CONFIGURED } from './lib/render-capability.ts';
 import { HAS_FFMPEG, FFMPEG } from './lib/media.ts';
 
@@ -105,7 +106,7 @@ app.use('/api', rateLimit('api', 1200, 60_000));
 const expensive = rateLimit('expensive', 90, 60_000);
 for (const prefix of [
   '/api/projects/:id/scripts/generate', '/api/scripts', '/api/dna', '/api/references',
-  '/api/projects', '/api/render-jobs', '/api/account/export', '/api/admin',
+  '/api/projects', '/api/render-jobs', '/api/account/export', '/api/admin', '/api/reverse-engineering',
 ]) app.use(prefix, expensive);
 // Public styles router mounted first so public catalog reads are not intercepted by auth-guarded routers
 app.use('/api', publicStylesRouter);
@@ -126,6 +127,7 @@ app.use('/api', billingRouter);
 app.use('/api', renderRouter);
 app.use('/api', createModeRouter);
 app.use('/api', editModeRouter);
+app.use('/api', reverseEngineeringRouter);
 
 app.use('/api', (req, res) =>
   res.status(404).json({ error: 'Endpoint not found', code: 'NOT_FOUND', requestId: req.requestId ?? 'unknown' }),

@@ -34,7 +34,17 @@ import { SettingsModal } from './components/SettingsModal';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast, ToastMessage } from './components/Toast';
 import { AdminAnimationLibrary } from './components/AdminAnimationLibrary';
-import { workspaceApi, createModeApi, editModeApi, ProjectItem, ConversationItem, MessageItem, api, User } from '../lib/api';
+import {
+  workspaceApi,
+  createModeApi,
+  editModeApi,
+  reverseEngineeringApi,
+  ProjectItem,
+  ConversationItem,
+  MessageItem,
+  api,
+  User,
+} from '../lib/api';
 
 const isMockMode = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
@@ -133,9 +143,14 @@ export const ClaudeCodeShell: React.FC = () => {
   const composerModeRef = useRef<ComposerWorkspaceMode>('create');
   const [createModeAccess, setCreateModeAccess] = useState<ComposerModeAccessState>({ authorized: false });
   const [editModeAccess, setEditModeAccess] = useState<ComposerModeAccessState>({ authorized: false });
+  const [reModeAccess, setReModeAccess] = useState<ComposerModeAccessState>({ authorized: false });
   const [composerModesLoading, setComposerModesLoading] = useState<boolean>(!isMockMode);
+  const [reActiveJobId, setReActiveJobId] = useState<string | null>(null);
+  const [reActiveSetId, setReActiveSetId] = useState<string | null>(null);
+  const [reActiveStyleId, setReActiveStyleId] = useState<string | null>(null);
   const createModeAuthorized = createModeAccess.authorized;
   const editModeAuthorized = editModeAccess.authorized;
+  const reModeAuthorized = reModeAccess.authorized;
 
   // Modals & Overlays
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -216,7 +231,8 @@ export const ClaudeCodeShell: React.FC = () => {
         Promise.allSettled([
           createModeApi.getCapabilities(),
           editModeApi.getCapabilities(),
-        ]).then(([createRes, editRes]) => {
+          reverseEngineeringApi.getCapabilities(),
+        ]).then(([createRes, editRes, reRes]) => {
           if (!isMounted) return;
           const cr = createRes.status === 'fulfilled'
             ? { authorized: Boolean(createRes.value?.authorized), reason: createRes.value?.reason }
@@ -224,11 +240,20 @@ export const ClaudeCodeShell: React.FC = () => {
           const er = editRes.status === 'fulfilled'
             ? { authorized: Boolean(editRes.value?.authorized), reason: editRes.value?.reason }
             : { authorized: false, reason: 'Internal-only access required' };
+          const rr = reRes.status === 'fulfilled'
+            ? { authorized: Boolean(reRes.value?.authorized), reason: reRes.value?.reason }
+            : { authorized: false, reason: 'Reverse Engineering requires verification' };
           setCreateModeAccess(cr);
           setEditModeAccess(er);
+          setReModeAccess(rr);
           if (!cr.authorized && er.authorized) {
             composerModeRef.current = 'edit';
             setComposerMode('edit');
+          } else if (!cr.authorized && !er.authorized && rr.authorized) {
+            composerModeRef.current = 'reverse_engineering';
+            setComposerMode('reverse_engineering');
+            setRightPanelTab('reverse-engineering');
+            setIsRightPanelOpen(true);
           }
         }).finally(() => {
           if (isMounted) setComposerModesLoading(false);
@@ -623,11 +648,13 @@ export const ClaudeCodeShell: React.FC = () => {
         const requestedComposerMode: ComposerWorkspaceMode =
           format?.composerMode !== undefined ? format.composerMode : composerModeRef.current;
         const activeComposerMode: ComposerWorkspaceMode =
-          requestedComposerMode === 'edit' && editModeAuthorized
-            ? 'edit'
-            : requestedComposerMode === 'create' && createModeAuthorized
-              ? 'create'
-              : requestedComposerMode;
+          requestedComposerMode === 'reverse_engineering' && reModeAuthorized
+            ? 'reverse_engineering'
+            : requestedComposerMode === 'edit' && editModeAuthorized
+              ? 'edit'
+              : requestedComposerMode === 'create' && createModeAuthorized
+                ? 'create'
+                : requestedComposerMode;
 
         const res = await workspaceApi.sendMessage(convId, {
           content: text,
@@ -646,10 +673,16 @@ export const ClaudeCodeShell: React.FC = () => {
         const assistantMsg = mapApiMessage(res.assistantMessage);
         setMessages((prev) => [...prev, assistantMsg]);
         addToast(
-          activeComposerMode === 'edit' ? 'Edit Mode orchestrated' : 'Create Mode orchestrated',
-          activeComposerMode === 'edit'
-            ? 'Review edit workflow results or continue via chat'
-            : 'Review production results or continue via chat'
+          activeComposerMode === 'reverse_engineering'
+            ? 'Reverse Engineering orchestrated'
+            : activeComposerMode === 'edit'
+              ? 'Edit Mode orchestrated'
+              : 'Create Mode orchestrated',
+          activeComposerMode === 'reverse_engineering'
+            ? 'Inspect provenance, Edit AST, or 10s 9:16 preview in the Style Lab'
+            : activeComposerMode === 'edit'
+              ? 'Review edit workflow results or continue via chat'
+              : 'Review production results or continue via chat'
         );
       } catch (err: any) {
         setIsStreaming(false);
@@ -883,22 +916,29 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                 initialStyleId={activeSession.animationStyle}
                 initialAspectRatio={activeSession.aspectRatio}
                 composerMode={
-                  composerMode === 'edit' && editModeAuthorized
-                    ? 'edit'
-                    : createModeAuthorized
-                      ? 'create'
-                      : editModeAuthorized
-                        ? 'edit'
-                        : composerMode
+                  composerMode === 'reverse_engineering' && reModeAuthorized
+                    ? 'reverse_engineering'
+                    : composerMode === 'edit' && editModeAuthorized
+                      ? 'edit'
+                      : createModeAuthorized
+                        ? 'create'
+                        : editModeAuthorized
+                          ? 'edit'
+                          : reModeAuthorized
+                            ? 'reverse_engineering'
+                            : composerMode
                 }
                 createModeAuthorized={createModeAuthorized}
                 editModeAuthorized={editModeAuthorized}
+                reverseEngineeringModeAuthorized={reModeAuthorized}
                 createModeAccess={createModeAccess}
                 editModeAccess={editModeAccess}
+                reverseEngineeringModeAccess={reModeAccess}
                 composerModesLoading={composerModesLoading}
                 onChangeComposerMode={(nextMode) => {
                   if (nextMode === 'create' && !createModeAuthorized) return;
                   if (nextMode === 'edit' && !editModeAuthorized) return;
+                  if (nextMode === 'reverse_engineering' && !reModeAuthorized) return;
                   composerModeRef.current = nextMode;
                   setComposerMode(nextMode);
                   const convId = activeSession.conversationId || activeSession.id;
@@ -910,11 +950,21 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                       editModeApi.getContext(activeSession.projectId).catch(() => {});
                     }
                   }
+                  if (nextMode === 'reverse_engineering') {
+                    setRightPanelTab('reverse-engineering');
+                    setIsRightPanelOpen(true);
+                  }
                   addToast(
-                    nextMode === 'edit' ? 'Edit Mode active' : 'Create Mode active',
-                    nextMode === 'edit'
-                      ? 'Conversation preserved — upload footage via + Upload Media and describe edits'
-                      : 'Conversation preserved — describe what you want FRAMORA to create'
+                    nextMode === 'reverse_engineering'
+                      ? 'Reverse Engineering Mode active'
+                      : nextMode === 'edit'
+                        ? 'Edit Mode active'
+                        : 'Create Mode active',
+                    nextMode === 'reverse_engineering'
+                      ? 'Conversation preserved — upload reference clips on the left to extract style rules & 10s preview'
+                      : nextMode === 'edit'
+                        ? 'Conversation preserved — upload footage via + Upload Media and describe edits'
+                        : 'Conversation preserved — describe what you want FRAMORA to create'
                   );
                 }}
                 onOpenCreateStudio={() => {
@@ -924,6 +974,16 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                 onOpenEditStudio={() => {
                   const pid = activeSession.projectId;
                   navigate(pid ? `/app/studios/edit?project=${encodeURIComponent(pid)}` : '/app/studios/edit');
+                }}
+                onOpenReLab={() => {
+                  setRightPanelTab('reverse-engineering');
+                  setIsRightPanelOpen(true);
+                }}
+                onReJobCreated={(jobId, setId) => {
+                  if (jobId) setReActiveJobId(jobId);
+                  if (setId) setReActiveSetId(setId);
+                  setRightPanelTab('reverse-engineering');
+                  setIsRightPanelOpen(true);
                 }}
                 onSendMessage={handleSendMessage}
                 onStopStreaming={handleStopStreaming}
@@ -936,9 +996,11 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
                 isEditingMode={activeSession.editingMode || false}
                 onToggleEditingMode={handleToggleEditingMode}
                 placeholder={
-                  composerMode === 'edit' && editModeAuthorized
-                    ? 'Describe what you want FRAMORA to edit...'
-                    : 'Write what you want to create (topics, script, voiceover, storyboard, render, export)...'
+                  composerMode === 'reverse_engineering' && reModeAuthorized
+                    ? 'Upload reference videos on the left or describe the style/template you want...'
+                    : composerMode === 'edit' && editModeAuthorized
+                      ? 'Describe what you want FRAMORA to edit...'
+                      : 'Write what you want to create (topics, script, voiceover, storyboard, render, export)...'
                 }
               />
             </>
@@ -963,6 +1025,13 @@ Preview is ready in the **Video** tab. You can inspect scene cut adjustments in 
           }}
           activeDiff={activeDiff}
           isProcessing={isStreaming}
+          projectId={activeSession.projectId}
+          reActiveJobId={reActiveJobId}
+          reActiveSetId={reActiveSetId}
+          reActiveStyleId={reActiveStyleId}
+          userRole={user.role}
+          onSelectReStyle={setReActiveStyleId}
+          onToast={addToast}
           onCreatePR={() => {
             addToast('Video Exported', '1080x1920 60fps MP4 master saved to outputs/reel-final.mp4');
           }}

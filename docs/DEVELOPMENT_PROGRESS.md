@@ -1113,3 +1113,17 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - **Blocked Release Dependencies (External / Live Infrastructure):**
   - Automatic speech-to-text transcription stays honestly `blocked` unless `OPENAI_API_KEY` or `WHISPER_CLI_PATH` is configured (manual caption/transcript attachment verified).
   - `CLOUD_RENDER_WORKER_CONFIGURED = false`, remote Redis & container worker unprovisioned -> `/api/edit/projects/:id/jobs/execute` remains fail-closed `503` unless explicitly executed with `EDIT_MODE_WORKER_ENABLED=true`, and `edit_mode_public_enabled` stays `'false'` pending explicit release approval.
+
+
+---
+
+## Reverse Engineering Mode (V2 / FRM-051) & Security Remediation Update — 2026-11-30
+
+### Summary of Verified Work
+- Implemented **FRAMORA Reverse Engineering Mode V2** end to end across database migration `023_reverse_engineering_mode.sql`, isolated Python (`reverse_analyze.py`) + FFmpeg/FFprobe forensic pipeline, `edit-ast.ts`, deterministic `10`s `9:16` (`720x1280`) `engine.ts` demo preview renderer + `qa-verifier.ts`, prompt-to-diff proposal planner, immutable revisions, `My Styles`, separate `Personal Video Templates`, Create/Edit style application bridges, optional curated public catalog review workflow, left-side Composer upload control, and Style Lab right panel.
+- Remediated security blockers **B-01**, **B-02**, **C-01**, **C-02**, and **C-03** (`server/migrations/023_reverse_engineering_mode.sql`, `server/routes/styles.ts`, `server/routes/admin-styles.ts`, `server/routes/chat.ts`, `server/routes/references.ts`, `server/lib/qa-verifier.ts`) without disturbing Create Mode, Edit Mode, or uncommitted landing-page work.
+- Added real **PostgreSQL 16.16** RLS + `SECURITY DEFINER` verification (`tests/re-mode-pg16-rls.test.ts`) and full end-to-end API + FFmpeg + Python + Chromium E2E test coverage (`tests/reverse-engineering-mode.test.ts`).
+
+### Observed Environment Capabilities (`2026-11-30`)
+- Active & verified locally: `ffmpeg`/`ffprobe`, Python `3.11.9` (`PIL 12.1.0`, `numpy 2.4.0`, `scipy 1.17.1`), Playwright Chromium headless E2E, embedded PostgreSQL 16.16, PGlite.
+- Absent / failing closed in this environment: `cv2`, `scenedetect`, `faster_whisper`, `demucs`, `rapidocr_onnxruntime`, `easyocr`, `yt-dlp`, Docker daemon (`step4b` skips 9 container-host runtime checks; `tests/step4-admin-style-review.test.ts:340` has a pre-existing error-message text assertion mismatch), live OpenAI/Anthropic/ElevenLabs/cloud-render-worker credentials (`CLOUD_RENDER_WORKER_CONFIGURED = false`).

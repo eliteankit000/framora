@@ -8,6 +8,8 @@ import { resolveCreateModeAccessTx } from '../lib/create-mode/access.ts';
 import { CreateModeResponder } from '../lib/create-mode/orchestrator.ts';
 import { resolveEditModeAccessTx } from '../lib/edit-mode/access.ts';
 import { EditModeResponder } from '../lib/edit-mode/orchestrator.ts';
+import { resolveReverseEngineeringAccessTx } from '../lib/reverse-engineering/access.ts';
+import { ReverseEngineeringResponder } from '../lib/reverse-engineering/orchestrator.ts';
 import { isAllowedPublicStyle } from '../lib/style-verification.ts';
 
 export const messagesRouter = Router();
@@ -70,7 +72,7 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
     aspectRatio: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
     editingMode: z.boolean().optional(),
     sourceVideo: z.string().optional(),
-    composerMode: z.enum(['create', 'edit']).optional(),
+    composerMode: z.enum(['create', 'edit', 'reverse_engineering']).optional(),
   }).safeParse(req.body);
 
   if (!parsed.success) return res.status(400).json({ error: 'Invalid message payload or mode' });
@@ -109,6 +111,17 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
       return res.status(403).json({
         error: access.reason,
         code: 'EDIT_MODE_INTERNAL_ONLY',
+      });
+    }
+  } else if (composerMode === 'reverse_engineering') {
+    const access = await withTransaction(
+      { tenantId: req.user!.id, userId: req.user!.id, roleContext: 'api', purpose: 'messages_re_mode_gate' },
+      (tx) => resolveReverseEngineeringAccessTx(tx, req.user),
+    );
+    if (!access.authorized) {
+      return res.status(403).json({
+        error: access.reason,
+        code: 'RE_MODE_INTERNAL_ONLY',
       });
     }
   }
@@ -201,7 +214,9 @@ messagesRouter.post('/conversations/:conversationId/messages', requireVerifiedEm
         ? new CreateModeResponder()
         : composerMode === 'edit'
           ? new EditModeResponder()
-          : getAssistantResponder();
+          : composerMode === 'reverse_engineering'
+            ? new ReverseEngineeringResponder()
+            : getAssistantResponder();
   const responderResult = await responder.generateResponse(content, {
     userId: req.user!.id,
     projectId: conv.project_id,

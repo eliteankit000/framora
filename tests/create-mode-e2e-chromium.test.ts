@@ -49,29 +49,64 @@ test('Chromium E2E: Create Mode Composer -> Studio Multi-Module Production Journ
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
 
-  const email = `cm-e2e-${Date.now()}@framora.test`;
-  const password = 'CreatorPass!2026';
-
-  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, displayName: 'Create E2E Creator' }),
-  });
-  assert.equal(signup.status, 201);
-  const { user } = (await signup.json()) as any;
-  db.prepare(`UPDATE users SET email_verified = true, create_mode_enabled = true, internal_tester = true WHERE id = ?`).run(user.id);
-  if (!db.prepare('SELECT id FROM animation_styles WHERE id = ?').get('minimal-motion')) {
-    db.prepare(
-      `INSERT INTO animation_styles (id, name, slug, category, description, capabilities, ratios, resolutions, example_status, status, version, evidence, tags, created_at, updated_at)
-       VALUES ('minimal-motion', 'Minimal Motion', 'minimal-motion', '2d', 'Builtin preset', '[]', '["9:16","16:9","1:1"]', '["1080x1920","1920x1080","1280x720","720x1280"]', 'placeholder', 'published', 1, '[]', '[]', ?, ?)`,
-    ).run(now(), now());
-  }
-
-  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
 
   try {
+    const email = `cm-e2e-${Date.now()}@framora.test`;
+    const password = 'CreatorPass!2026';
+
+    const signup = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password, displayName: 'Create E2E Creator' }),
+    });
+    assert.equal(signup.status, 201);
+    const { user } = (await signup.json()) as any;
+    db.prepare(`UPDATE users SET email_verified = true, create_mode_enabled = true, internal_tester = true WHERE id = ?`).run(user.id);
+    if (!db.prepare('SELECT id FROM animation_styles WHERE id = ?').get('minimal-motion')) {
+      const cryptoMod = await import('node:crypto');
+      const { buildStyleAdapter } = await import('../server/lib/style-adapter.ts');
+      const { signSandboxAttestation } = await import('../server/lib/sandbox/attestation.ts');
+      const pkgHash = cryptoMod.randomBytes(32).toString('hex');
+      const ts = now();
+      db.prepare(
+        `INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at)
+         VALUES ('ast_mm_e2e_pkg', ?, 'other', 'mm.zip', 'mm.zip', 'application/zip', 'application/zip', 512, ?, 'storage/skills/mm.zip', 'ready', ?)`,
+      ).run(user.id, pkgHash, ts);
+      db.prepare(
+        `INSERT INTO animation_skills (id, name, description, version, asset_id, storage_key, checksum, size, status, uploaded_by, created_at, updated_at)
+         VALUES ('skl_mm_e2e_pkg', 'Minimal Motion Pack', 'Builtin pack', '1.0.0', 'ast_mm_e2e_pkg', 'storage/skills/mm.zip', ?, 512, 'analyzed', ?, ?, ?)`,
+      ).run(pkgHash, user.id, ts, ts);
+      db.prepare(
+        `INSERT INTO animation_styles (id, name, slug, category, description, skill_id, skill_package_id, capabilities, ratios, resolutions, example_status, status, published, version, evidence, tags, created_at, updated_at)
+         VALUES ('minimal-motion', 'Minimal Motion', 'minimal-motion', '2d', 'Builtin preset', 'skl_mm_e2e_pkg', 'skl_mm_e2e_pkg', '[]', '["9:16","16:9","1:1"]', '["1080x1920","1920x1080","1280x720","720x1280"]', 'placeholder', 'DISCOVERED', FALSE, 1, '[]', '[]', ?, ?)`,
+      ).run(ts, ts);
+      const adapter = await buildStyleAdapter('minimal-motion', { id: user.id, email });
+      db.prepare(
+        `INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at)
+         VALUES ('ast_mm_e2e_out', ?, 'other', 'mm_out.mp4', 'mm_out.mp4', 'video/mp4', 'video/mp4', 1024, 'chk_mm_out', 'storage/assets/mm_out.mp4', 'ready', ?)`,
+      ).run(user.id, ts);
+      const sig = signSandboxAttestation({
+        runId: 'tst_mm_e2e_run',
+        styleId: 'minimal-motion',
+        isolationType: 'container',
+        packageHash: pkgHash,
+        adapterHash: adapter.adapter_hash,
+        outputAssetId: 'ast_mm_e2e_out',
+      });
+      db.prepare(
+        `INSERT INTO style_test_runs (id, style_id, actor_id, status, environment, isolation_type, input_spec, checks_report, output_asset_id, duration_ms, package_hash, adapter_hash, attestation_signature, created_at, updated_at)
+         VALUES ('tst_mm_e2e_run', 'minimal-motion', ?, 'passed', 'isolated_container', 'container', '{}', '{"overallPass":true}', 'ast_mm_e2e_out', 1000, ?, ?, ?, ?, ?)`,
+      ).run(user.id, pkgHash, adapter.adapter_hash, sig, ts, ts);
+      db.prepare(
+        `UPDATE animation_styles SET current_adapter_id = ?, current_adapter_hash = ?, status = 'VERIFIED', verified_at = ?, verified_package_hash = ?, verified_adapter_hash = ?, test_run_id = 'tst_mm_e2e_run', updated_at = ? WHERE id = 'minimal-motion'`,
+      ).run(adapter.id, adapter.adapter_hash, ts, pkgHash, adapter.adapter_hash, ts);
+      db.prepare(`SELECT transition_style_status('minimal-motion', 'PUBLISHED', ?, 'system@framora.test', 'Seeded verified builtin test style')`).get(user.id);
+    }
+
+    browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -152,7 +187,7 @@ test('Chromium E2E: Create Mode Composer -> Studio Multi-Module Production Journ
     assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join('; ')}`);
     await ctx.close();
   } finally {
-    await browser.close();
+    await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await closeDatabase().catch(() => {});
   }

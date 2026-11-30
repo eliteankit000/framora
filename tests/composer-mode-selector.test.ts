@@ -70,39 +70,46 @@ async function signupVerifiedUser(
   return { cookie, userId: body.user.id };
 }
 
-test('two-mode model: Create and Edit only, zero Chat mode anywhere', () => {
+test('three-mode model: Create, Edit, and Reverse Engineering only, zero Chat mode anywhere', () => {
   assert.equal(fromApiComposerMode('create'), 'create');
   assert.equal(fromApiComposerMode('edit'), 'edit');
+  assert.equal(fromApiComposerMode('reverse_engineering'), 'reverse_engineering');
   // Legacy uninitialized DB rows map silently to create — Chat/general is never exposed
   assert.equal(fromApiComposerMode('general'), 'create');
   assert.equal(fromApiComposerMode(undefined), 'create');
 
   assert.equal(toApiComposerMode('create'), 'create');
   assert.equal(toApiComposerMode('edit'), 'edit');
+  assert.equal(toApiComposerMode('reverse_engineering'), 'reverse_engineering');
   assert.equal(toApiComposerMode(null), 'create');
 
   const opts = getComposerModeOptions({
     create: { authorized: true },
     edit: { authorized: true },
+    reverseEngineering: { authorized: true },
   });
-  assert.equal(opts.length, 2);
+  assert.equal(opts.length, 3);
   assert.deepEqual(
     opts.map((o) => [o.id, o.label, o.available]),
     [
       ['create', 'Create', true],
       ['edit', 'Edit', true],
+      ['reverse_engineering', 'Reverse Engineering', true],
     ],
   );
 
   const deniedOpts = getComposerModeOptions({
     create: { authorized: false, reason: 'Internal-only access required' },
     edit: { authorized: false, reason: 'Internal-only access required' },
+    reverseEngineering: { authorized: false, reason: 'Internal-only access required' },
   });
-  assert.equal(deniedOpts.length, 2);
+  assert.equal(deniedOpts.length, 3);
   assert.equal(deniedOpts[0].available, false);
   assert.equal(deniedOpts[0].unavailableBadge, 'Internal only');
   assert.equal(deniedOpts[1].available, false);
   assert.equal(deniedOpts[1].unavailableBadge, 'Internal only');
+  assert.equal(deniedOpts[2].available, false);
+  assert.equal(deniedOpts[2].unavailableBadge, 'Internal only');
 });
 
 test('NL capability routing covers Create Mode and Edit Mode natural-language instructions', () => {
@@ -184,7 +191,7 @@ test('Composer two-mode chat-first E2E: NO Chat mode, Edit auto + Upload Media m
       internalUser.userId,
     );
 
-    // 1. Unauthorized public user: strictly 2 disabled items (Create | Edit), NO Chat mode, backend rejects
+    // 1. Standard public user: 3 items (Create | Edit disabled, Reverse Engineering available), NO Chat mode
     {
       const pubCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const pubPage = await pubCtx.newPage();
@@ -194,13 +201,14 @@ test('Composer two-mode chat-first E2E: NO Chat mode, Edit auto + Upload Media m
       await pubPage.getByRole('button', { name: 'Sign in' }).click();
       await pubPage.waitForURL('**/legacy-ui');
 
-      const selector = pubPage.getByTestId('composer-mode-selector');
+      const selector = pubPage.locator('[data-testid="composer-mode-selector"][data-modes-loading="false"]');
       await selector.waitFor({ timeout: 10_000 });
       await selector.click();
-      assert.equal(await pubPage.getByRole('menuitemradio').count(), 2);
+      assert.equal(await pubPage.getByRole('menuitemradio').count(), 3);
       assert.equal(await pubPage.getByTestId('composer-mode-option-chat').count(), 0);
       assert.equal(await pubPage.getByTestId('composer-mode-option-create').isDisabled(), true);
       assert.equal(await pubPage.getByTestId('composer-mode-option-edit').isDisabled(), true);
+      assert.equal(await pubPage.getByTestId('composer-mode-option-reverse_engineering').isDisabled(), false);
       await pubPage.keyboard.press('Escape');
       await pubCtx.close();
     }
@@ -238,18 +246,19 @@ test('Composer two-mode chat-first E2E: NO Chat mode, Edit auto + Upload Media m
       await page.getByRole('button', { name: 'Sign in' }).click();
       await page.waitForURL('**/legacy-ui');
 
-      const selector = page.getByTestId('composer-mode-selector');
+      const selector = page.locator('[data-testid="composer-mode-selector"][data-modes-loading="false"]');
       await selector.waitFor({ timeout: 10_000 });
       assert.equal(await selector.getAttribute('data-composer-mode'), 'create');
       // Upload toggle is NOT shown in Create Mode automatically
       assert.equal(await page.getByTestId('edit-media-upload-toggle').count(), 0);
 
-      // Verify exactly 2 options in selector dropdown & zero Chat option
+      // Verify exactly 3 options in selector dropdown (Create | Edit | Reverse Engineering) & zero Chat option
       await selector.click();
-      assert.equal(await page.getByRole('menuitemradio').count(), 2);
+      assert.equal(await page.getByRole('menuitemradio').count(), 3);
       assert.equal(await page.getByTestId('composer-mode-option-chat').count(), 0);
       await page.getByTestId('composer-mode-option-create').waitFor({ timeout: 5_000 });
       await page.getByTestId('composer-mode-option-edit').waitFor({ timeout: 5_000 });
+      await page.getByTestId('composer-mode-option-reverse_engineering').waitFor({ timeout: 5_000 });
       await page.waitForTimeout(260);
 
       // Capture Desktop screenshot with Create | Edit two-mode selector open
@@ -352,13 +361,13 @@ test('Composer two-mode chat-first E2E: NO Chat mode, Edit auto + Upload Media m
       }
       await page.getByTestId('edit-media-upload-toggle').click();
 
-      // Mobile (390x844): open mode selector bottom sheet and verify strictly Create | Edit, zero clipping, screenshot
+      // Mobile (390x844): open mode selector bottom sheet and verify strictly Create | Edit | Reverse Engineering, zero clipping, screenshot
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(150);
       await selector.click();
       await page.getByTestId('composer-mode-option-edit').waitFor({ timeout: 5_000 });
       await page.waitForTimeout(260);
-      assert.equal(await page.getByRole('menuitemradio').count(), 2);
+      assert.equal(await page.getByRole('menuitemradio').count(), 3);
       assert.equal(await page.getByTestId('composer-mode-option-chat').count(), 0);
       const mobileAudit = await page.evaluate(() => {
         const dialog = document.querySelector('[role="dialog"][aria-label="Select Composer mode"]') as any;

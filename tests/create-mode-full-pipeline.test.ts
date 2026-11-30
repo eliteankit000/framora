@@ -123,12 +123,45 @@ test('Full Create Mode Production Pipeline, Security Isolation, DAG Caching, and
     const userA = await createAuthedUser(baseUrl, 'creatorA');
     const userB = await createAuthedUser(baseUrl, 'creatorB');
 
-    // Ensure published builtin animation style exists for FK constraint
+    // Ensure published builtin animation style exists for FK constraint via authentic isolated verification
     if (!db.prepare('SELECT id FROM animation_styles WHERE id = ?').get('minimal-motion')) {
+      const { buildStyleAdapter } = await import('../server/lib/style-adapter.ts');
+      const { signSandboxAttestation } = await import('../server/lib/sandbox/attestation.ts');
+      const pkgHash = crypto.randomBytes(32).toString('hex');
+      const ts = now();
       db.prepare(
-        `INSERT INTO animation_styles (id, name, slug, category, description, capabilities, ratios, resolutions, example_status, status, version, evidence, tags, created_at, updated_at)
-         VALUES ('minimal-motion', 'Minimal Motion', 'minimal-motion', '2d', 'Builtin preset', '[]', '["9:16","16:9","1:1"]', '["1080x1920","1920x1080","1280x720","720x1280"]', 'placeholder', 'published', 1, '[]', '[]', ?, ?)`,
-      ).run(now(), now());
+        `INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at)
+         VALUES ('ast_mm_pkg', ?, 'other', 'mm.zip', 'mm.zip', 'application/zip', 'application/zip', 512, ?, 'storage/skills/mm.zip', 'ready', ?)`,
+      ).run(userA.userId, pkgHash, ts);
+      db.prepare(
+        `INSERT INTO animation_skills (id, name, description, version, asset_id, storage_key, checksum, size, status, uploaded_by, created_at, updated_at)
+         VALUES ('skl_mm_pkg', 'Minimal Motion Pack', 'Builtin pack', '1.0.0', 'ast_mm_pkg', 'storage/skills/mm.zip', ?, 512, 'analyzed', ?, ?, ?)`,
+      ).run(pkgHash, userA.userId, ts, ts);
+      db.prepare(
+        `INSERT INTO animation_styles (id, name, slug, category, description, skill_id, skill_package_id, capabilities, ratios, resolutions, example_status, status, published, version, evidence, tags, created_at, updated_at)
+         VALUES ('minimal-motion', 'Minimal Motion', 'minimal-motion', '2d', 'Builtin preset', 'skl_mm_pkg', 'skl_mm_pkg', '[]', '["9:16","16:9","1:1"]', '["1080x1920","1920x1080","1280x720","720x1280"]', 'placeholder', 'DISCOVERED', FALSE, 1, '[]', '[]', ?, ?)`,
+      ).run(ts, ts);
+      const adapter = await buildStyleAdapter('minimal-motion', { id: userA.userId, email: userA.email || 'creatorA@framora.test' });
+      db.prepare(
+        `INSERT INTO project_assets (id, user_id, kind, filename, original_name, mime, detected_mime, size, checksum, storage_key, status, created_at)
+         VALUES ('ast_mm_out', ?, 'other', 'mm_out.mp4', 'mm_out.mp4', 'video/mp4', 'video/mp4', 1024, 'chk_mm_out', 'storage/assets/mm_out.mp4', 'ready', ?)`,
+      ).run(userA.userId, ts);
+      const sig = signSandboxAttestation({
+        runId: 'tst_mm_run',
+        styleId: 'minimal-motion',
+        isolationType: 'container',
+        packageHash: pkgHash,
+        adapterHash: adapter.adapter_hash,
+        outputAssetId: 'ast_mm_out',
+      });
+      db.prepare(
+        `INSERT INTO style_test_runs (id, style_id, actor_id, status, environment, isolation_type, input_spec, checks_report, output_asset_id, duration_ms, package_hash, adapter_hash, attestation_signature, created_at, updated_at)
+         VALUES ('tst_mm_run', 'minimal-motion', ?, 'passed', 'isolated_container', 'container', '{}', '{"overallPass":true}', 'ast_mm_out', 1000, ?, ?, ?, ?, ?)`,
+      ).run(userA.userId, pkgHash, adapter.adapter_hash, sig, ts, ts);
+      db.prepare(
+        `UPDATE animation_styles SET current_adapter_id = ?, current_adapter_hash = ?, status = 'VERIFIED', verified_at = ?, verified_package_hash = ?, verified_adapter_hash = ?, test_run_id = 'tst_mm_run', updated_at = ? WHERE id = 'minimal-motion'`,
+      ).run(adapter.id, adapter.adapter_hash, ts, pkgHash, adapter.adapter_hash, ts);
+      db.prepare(`SELECT transition_style_status('minimal-motion', 'PUBLISHED', ?, 'system@framora.test', 'Seeded verified builtin test style')`).get(userA.userId);
     }
 
     // Create MFA-enabled Admin cleanly to test admin entitlement grant/revoke & release gate enforcement

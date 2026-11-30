@@ -5,27 +5,86 @@ import { z } from 'zod';
 import { db, now, uid, STORAGE_DIR, trackUsage } from '../db.ts';
 import { requireAuth, requireVerifiedEmail, ownedOr404 } from '../lib/auth.ts';
 import { analyzeReferenceAsset, REFERENCE_DIMENSIONS, type DimensionKey, type ReferenceProfileJson } from '../lib/refs.ts';
+import { resolveContainedStoragePath } from '../lib/media-probe-worker.ts';
+import { scrubSecrets } from '../lib/security/log-scrubber.ts';
 
 export const referencesRouter = Router();
 referencesRouter.use(requireAuth);
 
 const DIMENSION_KEYS = REFERENCE_DIMENSIONS.map((d) => d.key) as unknown as [DimensionKey, ...DimensionKey[]];
 
+function validateProfileSourceAssets(
+  userId: string,
+  sourceAssetIds: string[],
+  profileProjectId: string | null | undefined,
+): { ok: true } | { ok: false; status: number; error: string; code: string } {
+  for (const assetId of sourceAssetIds) {
+    const asset = ownedOr404(
+      db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any,
+      userId,
+    );
+    if (!asset) {
+      return { ok: false, status: 404, error: 'One of the source references was not found', code: 'REFERENCE_ASSET_NOT_FOUND' };
+    }
+    if (profileProjectId && asset.project_id && asset.project_id !== profileProjectId) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Reference asset belongs to a different project than this profile',
+        code: 'REFERENCE_PROJECT_MISMATCH',
+      };
+    }
+    if (asset.status === 'rejected' || asset.scan_status === 'infected' || asset.scan_status === 'scan_failed') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'One of the source references failed security validation and cannot be linked',
+        code: 'REFERENCE_ASSET_QUARANTINED',
+      };
+    }
+    if (!['reference_video', 'reference_image'].includes(asset.kind)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Only reference video or image assets can be linked to a reference profile',
+        code: 'REFERENCE_INVALID_ASSET_KIND',
+      };
+    }
+  }
+  return { ok: true };
+}
+
 referencesRouter.get('/references/dimensions', (_req, res) => res.json({ dimensions: REFERENCE_DIMENSIONS }));
 
 /** Analyses an already-uploaded reference asset. Runs in an isolated job workspace. */
 referencesRouter.post('/references/:assetId/analyze', requireVerifiedEmail, async (req, res) => {
   const asset = ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(req.params.assetId) as any, req.user!.id);
-  if (!asset) return res.status(404).json({ error: 'Reference asset not found' });
-  if (!['reference_video', 'reference_image'].includes(asset.kind)) return res.status(400).json({ error: 'Only reference videos or images can be analysed' });
+  if (!asset) return res.status(404).json({ error: 'Reference asset not found', code: 'REFERENCE_ASSET_NOT_FOUND' });
+  if (!['reference_video', 'reference_image'].includes(asset.kind)) {
+    return res.status(400).json({ error: 'Only reference videos or images can be analysed', code: 'REFERENCE_INVALID_ASSET_KIND' });
+  }
+  if (asset.status === 'rejected' || asset.scan_status === 'infected' || asset.scan_status === 'scan_failed') {
+    return res.status(400).json({ error: 'Reference asset failed security validation', code: 'REFERENCE_ASSET_QUARANTINED' });
+  }
   const parsed = z.object({ dimensions: z.array(z.enum(DIMENSION_KEYS)).optional().default([]) }).safeParse(req.body ?? {});
-  if (!parsed.success) return res.status(400).json({ error: 'Invalid analysis dimensions' });
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid analysis dimensions', code: 'INVALID_DIMENSIONS' });
 
   const workspace = path.join(STORAGE_DIR, 'cache', 'ref', `${asset.id}-${Date.now()}`);
   fs.mkdirSync(workspace, { recursive: true });
   try {
-    const abs = path.resolve(process.cwd(), asset.storage_key);
-    if (!fs.existsSync(abs)) return res.status(410).json({ error: 'Source file is no longer in storage' });
+    const containedFromWorker = resolveContainedStoragePath(asset.storage_key);
+    let abs = containedFromWorker;
+    if (!abs && asset.storage_key && !path.isAbsolute(asset.storage_key) && !asset.storage_key.includes('\0')) {
+      const storageRoot = path.resolve(STORAGE_DIR);
+      const candidate = path.resolve(storageRoot, asset.storage_key);
+      const rel = path.relative(storageRoot, candidate);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        abs = candidate;
+      }
+    }
+    if (!abs || !fs.existsSync(abs)) {
+      return res.status(410).json({ error: 'Source file is no longer in storage', code: 'REFERENCE_FILE_MISSING' });
+    }
     const profile = await analyzeReferenceAsset({
       absPath: abs, assetId: asset.id, kind: asset.kind, filename: asset.original_name,
       dimensions: parsed.data.dimensions as DimensionKey[], workspace,
@@ -34,8 +93,12 @@ referencesRouter.post('/references/:assetId/analyze', requireVerifiedEmail, asyn
     db.prepare('UPDATE project_assets SET meta = ? WHERE id = ?').run(JSON.stringify({ ...previous, analysis: profile }), asset.id);
     trackUsage(req.user!.id, 'reference_analysis', asset.duration ?? 0, 'seconds', 0.0002 * (asset.duration ?? 0), { assetId: asset.id });
     return res.json({ analysis: profile });
-  } catch {
-    return res.status(503).json({ error: 'Reference analysis is temporarily unavailable or could not process this file. Check the format and try again.' });
+  } catch (err: any) {
+    console.warn('[references.analyze] failed', { assetId: asset.id, message: scrubSecrets(err?.message ?? 'unknown') });
+    return res.status(503).json({
+      error: 'Reference analysis is temporarily unavailable or could not process this file. Check the format and try again.',
+      code: 'REFERENCE_ANALYSIS_UNAVAILABLE',
+    });
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }
@@ -72,12 +135,11 @@ referencesRouter.post('/reference-profiles', requireVerifiedEmail, (req, res) =>
   if (!parsed.data.rightsConfirmed) return res.status(400).json({ error: 'Confirm you have the rights to use these references before saving a profile' });
   if (parsed.data.projectId) {
     const project = ownedOr404(db.prepare('SELECT * FROM projects WHERE id = ?').get(parsed.data.projectId) as any, req.user!.id);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (!project || project.deleted_at) return res.status(404).json({ error: 'Project not found' });
   }
-  for (const assetId of parsed.data.sourceAssetIds) {
-    if (!ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any, req.user!.id)) {
-      return res.status(404).json({ error: 'One of the source references was not found' });
-    }
+  const sourceCheck = validateProfileSourceAssets(req.user!.id, parsed.data.sourceAssetIds, parsed.data.projectId);
+  if (!sourceCheck.ok) {
+    return res.status(sourceCheck.status).json({ error: sourceCheck.error, code: sourceCheck.code });
   }
   const id = uid('ref');
   db.prepare(
@@ -111,10 +173,9 @@ referencesRouter.patch('/reference-profiles/:profileId', requireVerifiedEmail, (
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid profile fields' });
   if (parsed.data.sourceAssetIds) {
-    for (const assetId of parsed.data.sourceAssetIds) {
-      if (!ownedOr404(db.prepare('SELECT * FROM project_assets WHERE id = ?').get(assetId) as any, req.user!.id)) {
-        return res.status(404).json({ error: 'One of the source references was not found' });
-      }
+    const sourceCheck = validateProfileSourceAssets(req.user!.id, parsed.data.sourceAssetIds, p.project_id);
+    if (!sourceCheck.ok) {
+      return res.status(sourceCheck.status).json({ error: sourceCheck.error, code: sourceCheck.code });
     }
   }
   if (parsed.data.name) db.prepare('UPDATE reference_profiles SET name = ? WHERE id = ?').run(parsed.data.name, p.id);

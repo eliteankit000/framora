@@ -226,10 +226,11 @@ test('E1: Internal-only Edit Mode gate, 3-mode left-side Composer selector, hist
         await textarea.fill('Keep this draft instruction while switching modes');
 
         await selectorBtn.click();
-        assert.equal(await page.getByRole('menuitemradio').count(), 2);
+        assert.equal(await page.getByRole('menuitemradio').count(), 3);
         assert.equal(await page.getByTestId('composer-mode-option-chat').count(), 0);
         await page.getByRole('menuitemradio', { name: /^Create/i }).waitFor();
         await page.getByRole('menuitemradio', { name: /^Edit/i }).waitFor();
+        await page.getByRole('menuitemradio', { name: /^Reverse Engineering/i }).waitFor();
         await page.getByRole('menuitemradio', { name: /^Create/i }).click();
         assert.ok((await selectorBtn.textContent())?.includes('Create'));
         assert.equal(await textarea.inputValue(), 'Keep this draft instruction while switching modes');

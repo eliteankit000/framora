@@ -37,7 +37,7 @@ chatRouter.get('/projects/:projectId/chat', (req, res) => {
   const preference = db.prepare(
     'SELECT p.style_id FROM conversation_style_preferences p ' +
      'JOIN animation_styles s ON s.id = p.style_id ' +
-     'WHERE p.conversation_id = ? AND s.status = \'published\'',
+     'WHERE p.conversation_id = ? AND UPPER(s.status) = \'PUBLISHED\'',
   ).get(conversation.id) as { style_id: string } | undefined;
   const selectedStyleId = preference && hasIsolatedStyleVerification(preference.style_id) ? preference.style_id : null;
   return res.json({ conversation, messages: listMessages(conversation.id), selectedStyleId });
@@ -52,7 +52,7 @@ chatRouter.patch('/projects/:projectId/chat/style', (req, res) => {
   const conversation = getConversation(project.id, req.user!.id);
   const { styleId } = parsed.data;
   if (styleId !== null) {
-    const style = db.prepare("SELECT id FROM animation_styles WHERE id = ? AND status = 'published'").get(styleId) as { id: string } | undefined;
+    const style = db.prepare("SELECT id FROM animation_styles WHERE id = ? AND UPPER(status) = 'PUBLISHED'").get(styleId) as { id: string } | undefined;
     if (!style || !hasIsolatedStyleVerification(style.id)) return res.status(404).json({ error: 'Animation style not found' });
     db.prepare(
       'INSERT INTO conversation_style_preferences (conversation_id,style_id,updated_at) VALUES (?,?,?) ' +

@@ -1282,3 +1282,46 @@ Before implementation:
 4. Resolve open identity, API versioning, chat, renderer, billing, payment, webhook and notification decisions.
 5. Remediate security blockers and add executable contract tests.
 6. Only then derive an OpenAPI 3.1 artifact from the approved API contract.
+
+
+---
+
+## Section 25. Reverse Engineering Mode API (`/api/reverse-engineering/*`) — 2026-11-30
+
+Mounted in [server/index.ts](file:///C:/Users/admin/Documents/framora/server/index.ts) behind `sameOriginGuard`, `requireAuth`, per-route `requireReverseEngineeringAccess`, and rate limiting.
+
+| Method | Endpoint | Purpose & Contract |
+| :--- | :--- | :--- |
+| `GET` | `/api/reverse-engineering/capabilities` | Returns mode authorization (`authorized`, `internalOnly`, `publicEnabled`, `killSwitchActive`), probed environment capabilities (`measured` / `inferred` / `unavailable` / `blocked`), and supported target ratios |
+| `PATCH` | `/api/reverse-engineering/admin/release-gate` | Admin MFA-gated toggle for `re_mode_internal_only`, `re_mode_public_enabled`, `re_mode_kill_switch` |
+| `GET` | `/api/reverse-engineering/context` | Returns hydrated user analysis sets, private style profiles, personal video templates, and curated catalog summary |
+| `POST` | `/api/reverse-engineering/sets` | Creates a multi-video analysis set (`title`, `notes`, `modeGoal`, `targetAspectRatio`) |
+| `GET` | `/api/reverse-engineering/sets` | Lists caller-owned analysis sets |
+| `GET` | `/api/reverse-engineering/sets/:setId` | Returns set detail, sources with per-video analysis & provenance, artifacts, active job status, and linked style profile |
+| `POST` | `/api/reverse-engineering/sets/:setId/sources` | Attaches validated uploaded asset (`validateOwnedSourceAsset`: owner + project + clean `scan_status` + media kind + mandatory `rightsConfirmed: true`) with `sourceRole` |
+| `DELETE` | `/api/reverse-engineering/sets/:setId/sources/:sourceId` | Removes a source from a set |
+| `POST` | `/api/reverse-engineering/sets/:setId/analyze` | Queues durable `re_analysis_jobs` extraction (`full_analysis`) and returns job ID (`202`) |
+| `GET` | `/api/reverse-engineering/jobs/:jobId` | Polls durable job status, stage, progress, and errors (owner-only) |
+| `POST` | `/api/reverse-engineering/jobs/:jobId/cancel` | Requests cooperative cancellation on queued/running job |
+| `GET` | `/api/reverse-engineering/artifacts/:artifactId/stream` | Streams owner-scoped visual diagnostic artifacts (contact sheets, motion strips) |
+| `GET` | `/api/reverse-engineering/styles` | Lists caller's private `My Styles` profiles |
+| `GET` | `/api/reverse-engineering/styles/:styleId` | Returns style profile, current revision, immutable revision history, latest 10s `9:16` preview metadata, and diff proposals |
+| `POST` | `/api/reverse-engineering/styles/:styleId/preview` | Renders fresh 10.00s `9:16` original-demo preview for current/specified revision via `engine.ts` + `qa-verifier.ts` |
+| `GET` | `/api/reverse-engineering/previews/:previewId/stream` | Supports Range-enabled streaming (`video`, `storyboard`, `poster`) for owner or admin reviewer |
+| `POST` | `/api/reverse-engineering/styles/:styleId/proposals` | Plans typed allowlisted `AstPatchOp[]` diff (`expectedBaseHash` checked) |
+| `POST` | `/api/reverse-engineering/styles/:styleId/proposals/:proposalId/apply` | Validates `expectedBaseHash` (`409` on mismatch), applies allowlisted ops into new immutable revision, renders fresh 10s `9:16` demo preview |
+| `POST` | `/api/reverse-engineering/styles/:styleId/proposals/:proposalId/reject` | Marks pending proposal rejected |
+| `POST` | `/api/reverse-engineering/styles/:styleId/rollback` | Restores a prior revision as a new append-only revision and renders fresh preview |
+| `POST` | `/api/reverse-engineering/styles/:styleId/apply` | Links style into Edit Mode (`em_style_recipes`) or Create Mode (`reference_profiles`) |
+| `POST` | `/api/reverse-engineering/styles/:styleId/submit-public` | Submits verified 10s `9:16` demo style to optional curated review (`rightsAttested: true`) |
+| `GET` | `/api/reverse-engineering/templates` | Lists caller's Personal Video Templates |
+| `POST` | `/api/reverse-engineering/templates` | Creates Personal Video Template pinned to immutable style revision (`sourceStyleRevisionId` + hash) |
+| `GET` | `/api/reverse-engineering/templates/:templateId` | Returns template detail & immutable revision history |
+| `PATCH` | `/api/reverse-engineering/templates/:templateId` | Appends a new immutable template revision |
+| `GET` | `/api/reverse-engineering/catalog` | Returns published curated styles (signed sample preview/poster URLs; reuses `/api/public/styles` signature scheme) |
+| `GET` | `/api/reverse-engineering/admin/submissions` | Admin MFA-gated review queue for submitted RE styles |
+| `POST` | `/api/reverse-engineering/admin/submissions/:submissionId/review` | Admin MFA-gated review (`request_changes`, `reject`, `approve_publish` via `verify_re_style_submission` -> `transition_style_status`) |
+
+### Composer Mode & Chat Extensions
+- `PATCH /api/edit-mode/composer/sessions/:conversationId/mode`: Expanded enum to `'create' | 'edit' | 'reverse_engineering'`.
+- `POST /api/conversations/:conversationId/messages`: Expanded `composerMode` enum to `'create' | 'edit' | 'reverse_engineering'`, gating and dispatching `ReverseEngineeringResponder`.

@@ -11,7 +11,7 @@
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db } from '../db.ts';
+import { db, STORAGE_DIR } from '../db.ts';
 import { requireAuth } from '../lib/auth.ts';
 import { generateSignedSampleUrl, verifySignedSampleUrl } from '../lib/style-samples.ts';
 
@@ -131,7 +131,14 @@ publicStylesRouter.get('/public/styles/:styleId/sample/:sampleId', (req, res) =>
     contentType = 'video/mp4';
   }
 
-  const absPath = path.resolve(process.cwd(), relKey);
+  let absPath = path.resolve(process.cwd(), relKey);
+  if (!fs.existsSync(absPath) && relKey && !path.isAbsolute(relKey) && !relKey.includes('..') && !relKey.includes('\0')) {
+    const inStorage = path.resolve(STORAGE_DIR, relKey);
+    const rel = path.relative(path.resolve(STORAGE_DIR), inStorage);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(inStorage)) {
+      absPath = inStorage;
+    }
+  }
   if (!fs.existsSync(absPath)) {
     return res.status(404).json({ error: 'Media file missing from storage' });
   }

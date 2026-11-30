@@ -48,7 +48,7 @@ stylesRouter.get('/animation-styles', requireAuth, (req, res) => {
   const isAdmin = req.user!.role === 'admin' && req.query.all === '1';
   const rows = isAdmin
     ? db.prepare('SELECT * FROM animation_styles ORDER BY updated_at DESC').all()
-    : (db.prepare("SELECT * FROM animation_styles WHERE status = 'published' ORDER BY name").all() as any[])
+    : (db.prepare("SELECT * FROM animation_styles WHERE UPPER(status) = 'PUBLISHED' ORDER BY name").all() as any[])
       .filter((row) => hasIsolatedStyleVerification(row.id));
   return res.json({
     styles: isAdmin ? (rows as any[]).map(parseStyle) : (rows as any[]).map(toPublicStyle),
@@ -59,7 +59,8 @@ stylesRouter.get('/animation-styles/:styleId', requireAuth, (req, res) => {
   const s = db.prepare('SELECT * FROM animation_styles WHERE id = ?').get(req.params.styleId) as any;
   if (!s) return res.status(404).json({ error: 'Style not found' });
   const isAdmin = req.user!.role === 'admin';
-  if ((!isAdmin && s.status !== 'published') || (!isAdmin && !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'Style not found' });
+  const isPub = String(s.status || '').toUpperCase() === 'PUBLISHED';
+  if ((!isAdmin && !isPub) || (!isAdmin && !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'Style not found' });
   return res.json({ style: isAdmin ? parseStyle(s) : toPublicStyle(s) });
 });
 
@@ -67,7 +68,8 @@ stylesRouter.get('/animation-styles/:styleId', requireAuth, (req, res) => {
 stylesRouter.get('/animation-styles/:styleId/example', requireAuth, (req, res) => {
   const s = db.prepare('SELECT * FROM animation_styles WHERE id = ?').get(req.params.styleId) as any;
   if (!s) return res.status(404).json({ error: 'Style not found' });
-  if (req.user!.role !== 'admin' && (s.status !== 'published' || !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'Style not found' });
+  const isPub = String(s.status || '').toUpperCase() === 'PUBLISHED';
+  if (req.user!.role !== 'admin' && (!isPub || !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'Style not found' });
   if (!s.example_video_key) return res.status(404).json({ error: 'No example preview for this style yet' });
   const abs = path.resolve(process.cwd(), s.example_video_key);
   if (!fs.existsSync(abs)) return res.status(404).json({ error: 'Example preview file missing' });
@@ -79,7 +81,8 @@ stylesRouter.get('/animation-styles/:styleId/example', requireAuth, (req, res) =
 stylesRouter.get('/animation-styles/:styleId/thumbnail', requireAuth, (req, res) => {
   const s = db.prepare('SELECT * FROM animation_styles WHERE id = ?').get(req.params.styleId) as any;
   if (!s || !s.thumbnail) return res.status(404).json({ error: 'No thumbnail' });
-  if (req.user!.role !== 'admin' && (s.status !== 'published' || !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'No thumbnail' });
+  const isPub = String(s.status || '').toUpperCase() === 'PUBLISHED';
+  if (req.user!.role !== 'admin' && (!isPub || !hasIsolatedStyleVerification(s.id))) return res.status(404).json({ error: 'No thumbnail' });
   const abs = path.resolve(process.cwd(), s.thumbnail);
   if (!fs.existsSync(abs)) return res.status(404).json({ error: 'Thumbnail missing' });
   const imageType = path.extname(abs).toLowerCase() === '.png' ? 'image/png'
@@ -110,7 +113,7 @@ adminRouter.get('/overview', (_req, res) => {
     users: (db.prepare('SELECT COUNT(*) c FROM users').get() as any).c,
     projects: (db.prepare('SELECT COUNT(*) c FROM projects').get() as any).c,
     styles: (db.prepare('SELECT COUNT(*) c FROM animation_styles').get() as any).c,
-    published: (db.prepare("SELECT COUNT(*) c FROM animation_styles WHERE status='published'").get() as any).c,
+    published: (db.prepare("SELECT COUNT(*) c FROM animation_styles WHERE UPPER(status)='PUBLISHED'").get() as any).c,
     packages: (db.prepare('SELECT COUNT(*) c FROM packages').get() as any).c,
     jobs: (db.prepare('SELECT COUNT(*) c FROM render_jobs').get() as any).c,
     failedJobs: (db.prepare("SELECT COUNT(*) c FROM render_jobs WHERE status='failed'").get() as any).c,
@@ -386,18 +389,30 @@ adminRouter.post('/styles/:id/:action', (req, res) => {
   // A published style must be retested before it can be published again.
   // The existing test endpoint is still bound to the bundled reference engine,
   // so this transition deliberately returns to review rather than asserting VERIFIED.
-  const map = { publish: 'published', unpublish: 'needs_review', disable: 'disabled', archive: 'archived' } as const;
+  const map = { publish: 'PUBLISHED', unpublish: 'needs_review', disable: 'disabled', archive: 'archived' } as const;
   if (action === 'publish') {
     const blockers: string[] = [];
-    if (s.status !== 'verified') blockers.push(`Style must be verified first (current: ${s.status})`);
+    if (String(s.status || '').toUpperCase() !== 'VERIFIED') blockers.push(`Style must be verified first (current: ${s.status})`);
     if (!hasIsolatedStyleVerification(s.id)) blockers.push('A passing isolated style test with recorded OS/network sandbox evidence is required');
+    if (!s.verified_at || !s.verified_package_hash || !s.verified_adapter_hash) blockers.push('Verified attestation hashes are required before publishing');
     if (!s.example_video_key) blockers.push('A verified test render or admin-uploaded example MP4 is required');
     if (!safeJson(s.ratios, []).length) blockers.push('At least one supported ratio is required');
     if (blockers.length) return res.status(409).json({ error: 'Publication blocked', blockers });
   }
-  db.prepare('UPDATE animation_styles SET status = ?, published_at = ?, updated_at = ? WHERE id = ?')
-    .run(map[action], action === 'publish' ? now() : s.published_at, now(), s.id);
-  logAudit(req.user!.id, req.user!.email, `admin.style_${action}`, 'style', s.id, { from: s.status, to: map[action] });
+  const nextStatus = map[action];
+  if (action === 'publish') {
+    db.prepare('SELECT transition_style_status(?, ?, ?, ?, ?)').get(
+      s.id,
+      'PUBLISHED',
+      req.user!.id,
+      req.user!.email,
+      'Admin published verified style',
+    );
+  } else {
+    db.prepare('UPDATE animation_styles SET status = ?, published = FALSE, updated_at = ? WHERE id = ?')
+      .run(nextStatus, now(), s.id);
+    logAudit(req.user!.id, req.user!.email, `admin.style_${action}`, 'style', s.id, { from: s.status, to: nextStatus });
+  }
   return res.json({ style: parseStyle(db.prepare('SELECT * FROM animation_styles WHERE id = ?').get(s.id)) });
 });
 

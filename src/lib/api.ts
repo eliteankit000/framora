@@ -282,7 +282,7 @@ export const workspaceApi = {
     aspectRatio?: AspectRatio;
     editingMode?: boolean;
     sourceVideo?: string;
-    composerMode?: 'create' | 'edit';
+    composerMode?: 'create' | 'edit' | 'reverse_engineering';
   }) =>
     api.post<{ userMessage: MessageItem; assistantMessage: MessageItem }>(`/api/conversations/${conversationId}/messages`, data),
   setMessageFeedback: (messageId: string, feedback: 'up' | 'down' | null) =>
@@ -599,6 +599,7 @@ export const createModeApi = {
 };
 
 export * from './edit-mode-api';
+export * from './reverse-engineering-api';
 
 
 

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Lock, Scissors, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, Lock, ScanSearch, Scissors, Sparkles } from 'lucide-react';
 import {
   ComposerMode,
   ComposerModeAccessState,
@@ -13,6 +13,7 @@ export interface ComposerModeSelectorProps {
   onChangeMode: (nextMode: ComposerMode) => void;
   createAccess: ComposerModeAccessState;
   editAccess: ComposerModeAccessState;
+  reverseEngineeringAccess?: ComposerModeAccessState;
   modesLoading?: boolean;
   disabled?: boolean;
 }
@@ -36,6 +37,16 @@ function ModeIcon({
       />
     );
   }
+  if (mode === 'reverse_engineering') {
+    return (
+      <ScanSearch
+        size={size}
+        strokeWidth={1.75}
+        style={highlighted ? { color: 'var(--cc-accent)' } : undefined}
+        className="shrink-0"
+      />
+    );
+  }
   return (
     <Sparkles
       size={size}
@@ -47,14 +58,15 @@ function ModeIcon({
 }
 
 /**
- * Left-anchored Composer bottom toolbar two-mode selector (Create | Edit).
- * Chat is the shared interaction interface for both modes, never a mode option.
+ * Left-anchored Composer bottom toolbar three-mode selector (Create | Edit | Reverse Engineering).
+ * Chat is the shared interaction interface for all modes, never a mode option.
  */
 export const ComposerModeSelector: React.FC<ComposerModeSelectorProps> = ({
   mode,
   onChangeMode,
   createAccess,
   editAccess,
+  reverseEngineeringAccess = { authorized: false },
   modesLoading = false,
   disabled = false,
 }) => {
@@ -67,9 +79,10 @@ export const ComposerModeSelector: React.FC<ComposerModeSelectorProps> = ({
       getComposerModeOptions({
         create: createAccess,
         edit: editAccess,
+        reverseEngineering: reverseEngineeringAccess,
         loading: modesLoading,
       }),
-    [createAccess, editAccess, modesLoading],
+    [createAccess, editAccess, reverseEngineeringAccess, modesLoading],
   );
 
   const availableIndices = useMemo(
@@ -161,12 +174,12 @@ export const ComposerModeSelector: React.FC<ComposerModeSelectorProps> = ({
         data-testid="composer-mode-selector"
         data-composer-mode={activeOption.id}
         data-modes-loading={modesLoading ? 'true' : 'false'}
-        aria-label={`Mode: ${activeOption.label}. Switch between Create and Edit`}
+        aria-label={`Mode: ${activeOption.label}. Switch between Create, Edit, and Reverse Engineering`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={() => (menuOpen ? closeMenu(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
-        title="Select Composer mode: Create or Edit"
+        title="Select Composer mode: Create, Edit, or Reverse Engineering"
         className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--cc-border-strong)] shrink-0 ${
           triggerAvailable
             ? 'border-[var(--cc-accent)] bg-[var(--cc-accent)]/15 text-[var(--cc-text)] font-medium'
