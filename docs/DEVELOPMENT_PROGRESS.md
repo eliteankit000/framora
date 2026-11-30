@@ -1138,7 +1138,14 @@ Checks: `npm run typecheck`, `npm run build`, and `npm run test:security` passed
 - docs/DEVELOPMENT_PROGRESS.md
 
 ### Verification
-No commands were executed in a local FRAMORA checkout during this GitHub-branch editing session. npm run typecheck, npm run build, npm run test:security and the isolated security slice remain **NOT RUN** for this change. The newly added assertions are test code, not test results. Browser/mobile visual QA was not run.
+No commands were executed in a local FRAMORA checkout because the container could not resolve github.com to clone the branch. GitHub Actions PR workflow run 9 provided these results:
+- **PASS:** npm run build.
+- **PASS:** npm run test:security, including the newly added full-duration sample timestamp, shot-map and same-user cross-project profile assertions.
+- **PASS:** PostgreSQL 17 clean-install and upgrade migration checks.
+- **FAIL / unrelated existing backend blocker:** the PostgreSQL 16 backend suite failed in tests/r1-db-contract-pg16.test.ts, subtest “PG16-B: R1 DB Contract 018 Fixture”, when settleReservationTx received permission denied for credit_reservations. That DB contract test/service is outside the files changed in this task; it remains a CI blocker and was not modified here.
+- **NOT RUN:** npm run typecheck as a separate command, local runtime checks and browser/mobile visual QA.
+
+The passing security/build/migration checks do not override the failed PG16 backend suite. This foundation remains **IMPLEMENTED / NOT VERIFIED / NOT ACCEPTED** until the independent backend failure is resolved or explicitly dispositioned and typecheck/runtime/UI QA are completed.
 
 ### Security and product limitations
 - The current route still invokes FFmpeg/Python through a child process on the API host. An environment allowlist and temporary workspace do **not** constitute an OS/network-isolated media worker. This remains a security blocker for connecting heavyweight/untrusted OCR, optical-flow, transcription, source-separation or audio-model stages.
