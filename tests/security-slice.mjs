@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { buildChildProcessEnv } from '../server/lib/media.ts';
-import { buildShotStructure } from '../server/lib/refs.ts';
+import { buildFrameSampleTimestamps, buildShotStructure } from '../server/lib/refs.ts';
 import { BullMqRenderQueue, buildRenderRedisConnectionOptions, parseRenderQueueMessage } from '../server/lib/render-queue.ts';
 import { inspectZip } from '../server/lib/zip.ts';
 
@@ -111,6 +111,10 @@ try {
   });
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job:invalid' }));
   assert.throws(() => parseRenderQueueMessage({ contractVersion: 1, renderJobId: 'job_abcdef', script: 'must not enter queue' }));
+
+  assert.deepEqual(buildFrameSampleTimestamps(180, 12), [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165], 'sample timestamps must span the full source duration');
+  assert.deepEqual(buildFrameSampleTimestamps(0, 3), [0, 0, 0], 'zero-duration inputs must not produce invalid timestamps');
+  assert.deepEqual(buildFrameSampleTimestamps(10, 0), [], 'zero sample count must return an empty plan');
 
   const shotMap = buildShotStructure([-1, 0, 2, 4, 7, 8, 9, 10, 11, 4], 10);
   assert.deepEqual(shotMap.sceneChangeCandidates, [2, 4, 7, 8, 9], 'shot map should filter out-of-range and duplicate scene candidates');
