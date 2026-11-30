@@ -168,6 +168,13 @@ export function buildShotStructure(candidateTimes: number[], durationSeconds: nu
   };
 }
 
+export function buildFrameSampleTimestamps(durationSeconds: number, sampleCount: number): number[] {
+  const duration = Number.isFinite(durationSeconds) ? Math.max(0, durationSeconds) : 0;
+  const count = Number.isFinite(sampleCount) ? Math.max(0, Math.floor(sampleCount)) : 0;
+  if (!count) return [];
+  return Array.from({ length: count }, (_, index) => Number((index * duration / count).toFixed(3)));
+}
+
 async function extractFrames(video: string, outDir: string, count: number, durationSeconds: number) {
   fs.mkdirSync(outDir, { recursive: true });
   const duration = Math.max(0.01, durationSeconds);
@@ -178,9 +185,10 @@ async function extractFrames(video: string, outDir: string, count: number, durat
   ], { timeoutMs: 180_000 });
   if (res.code !== 0) throw new Error('Frame sampling failed: ' + res.stderr.slice(-500));
   const files = fs.readdirSync(outDir).filter((f) => f.endsWith('.png')).sort();
+  const timestamps = buildFrameSampleTimestamps(duration, files.length);
   return files.map((file, index) => ({
     file: path.join(outDir, file),
-    timestamp: Number(((index * duration) / Math.max(1, files.length)).toFixed(3)),
+    timestamp: timestamps[index] ?? 0,
   }));
 }
 
@@ -323,8 +331,8 @@ export async function analyzeReferenceAsset(input: {
   const push = (key: DimensionKey, attributes: AnalyzedAttribute[]) => {
     if (!selected.includes(key)) return;
     const measured = attributes.some((item) => item.status === 'measured');
-    const reviewed = attributes.some((item) => item.status === 'needs_review');
-    const status = measured && reviewed ? 'partial' : measured ? 'measured' : 'needs_review';
+    const incomplete = attributes.some((item) => item.status !== 'measured');
+    const status = measured && incomplete ? 'partial' : measured ? 'measured' : 'needs_review';
     out[key] = { label: dimension(key).label, status, attributes };
   };
 
