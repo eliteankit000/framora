@@ -55,6 +55,7 @@ function mapProjectToSession(p: ProjectItem, c?: ConversationItem | null): Sessi
     id: convId,
     projectId: p.id,
     conversationId: convId,
+    projectTitle: p.title || p.name || 'Untitled Project',
     title: c && c.title && c.title !== 'Untitled Video' ? c.title : (p.title || p.name || 'Untitled Video'),
     repo: 'Social Video',
     branch: `${ratio} • ${c?.editing_mode ? 'Edit Mode' : 'AI Motion'}`,
@@ -67,6 +68,12 @@ function mapProjectToSession(p: ProjectItem, c?: ConversationItem | null): Sessi
     isArchived: Boolean(p.is_archived),
     directionMode: (c?.direction_mode as EditMode) || 'ask',
   };
+}
+
+// Maps an additional Conversation within an already-known Project to its own Session entry,
+// so multiple chats can exist side-by-side under one video project.
+function mapConversationToSession(p: ProjectItem, c: ConversationItem): Session {
+  return mapProjectToSession(p, c);
 }
 
 function mapApiMessage(m: MessageItem): Message {
@@ -262,7 +269,24 @@ export const ClaudeCodeShell: React.FC = () => {
         const res = await workspaceApi.listProjects();
         if (!isMounted) return;
         if (res.projects && res.projects.length > 0) {
-          const mapped = res.projects.map((p) => mapProjectToSession(p));
+          // Fetch every conversation within each project so multiple chats per
+          // project surface as separate sessions instead of only the default one.
+          const perProject = await Promise.all(
+            res.projects.map(async (p) => {
+              if ((p.conversation_count || 0) <= 1) {
+                return [mapProjectToSession(p)];
+              }
+              try {
+                const convRes = await workspaceApi.listConversations(p.id);
+                const convs = convRes.conversations || [];
+                if (convs.length === 0) return [mapProjectToSession(p)];
+                return convs.map((c) => mapConversationToSession(p, c));
+              } catch {
+                return [mapProjectToSession(p)];
+              }
+            })
+          );
+          const mapped = perProject.flat();
           setSessions(mapped);
           const first = mapped[0];
           setActiveSessionId(first.id);
@@ -322,8 +346,78 @@ export const ClaudeCodeShell: React.FC = () => {
     addToast('Theme switched', `Interface set to ${theme === 'dark' ? 'light' : 'dark'} mode`, 'info');
   };
 
-  // New Video Project
-  const handleNewSession = async () => {
+  // New Chat: starts a new conversation inside the currently active project.
+  // This must NOT create a new project - it only creates a sibling conversation.
+  const handleNewChat = async () => {
+    setCenterView('chat');
+    const defaultMode: ComposerWorkspaceMode =
+      !createModeAuthorized && editModeAuthorized ? 'edit' : 'create';
+    composerModeRef.current = defaultMode;
+    setComposerMode(defaultMode);
+
+    if (isMockMode) {
+      const newId = `sess-${Date.now()}`;
+      const newSession: Session = {
+        id: newId,
+        title: 'New chat',
+        repo: 'Reel / Promo',
+        branch: '9:16 • 30s',
+        status: 'idle',
+        group: 'today',
+        updatedAt: 'just now',
+        aspectRatio: '9:16',
+        duration: '30s',
+      };
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSessionId(newId);
+      setMessages([]);
+      addToast('New chat started', 'Describe your concept to start generating scenes.');
+      return;
+    }
+
+    const projectId = activeSession.projectId;
+    try {
+      if (projectId) {
+        // Active project exists: add a new conversation to it instead of a new project.
+        const created = await workspaceApi.createConversation(projectId, {
+          title: 'New chat',
+          aspectRatio: activeSession.aspectRatio || '9:16',
+        });
+        const projectForMap: ProjectItem = {
+          id: projectId,
+          name: activeSession.projectTitle || activeSession.title,
+          title: activeSession.projectTitle || activeSession.title,
+          aspect_ratio: activeSession.aspectRatio || '9:16',
+          status: 'idle',
+          is_archived: 0,
+          timeGroup: 'today',
+          job_count: 0,
+        } as ProjectItem;
+        const newSess = mapConversationToSession(projectForMap, created.conversation);
+        setSessions((prev) => [newSess, ...prev]);
+        setActiveSessionId(newSess.id);
+        setMessages([]);
+        addToast('New chat started', 'Describe your concept to start generating scenes.');
+      } else {
+        // No active project yet (first-run / empty state): create one so the chat has a home.
+        const created = await workspaceApi.createProject({
+          title: 'New Video Project',
+          aspectRatio: '9:16',
+        });
+        const newSess = mapProjectToSession(created.project);
+        setSessions((prev) => [newSess, ...prev]);
+        setActiveSessionId(newSess.id);
+        setMessages([]);
+        addToast('New video project started', 'Describe your concept to start generating scenes.');
+      }
+    } catch (err: any) {
+      addToast('Failed to start chat', err.message || 'Please try again', 'error');
+    }
+  };
+
+  // New Project: explicitly creates a brand-new video project (its own conversation thread).
+  // Kept separate from New Chat so starting a chat never silently creates a project.
+  const handleNewProject = async () => {
     setCenterView('chat');
     const defaultMode: ComposerWorkspaceMode =
       !createModeAuthorized && editModeAuthorized ? 'edit' : 'create';
@@ -363,6 +457,11 @@ export const ClaudeCodeShell: React.FC = () => {
       addToast('Failed to start project', err.message || 'Please try again', 'error');
     }
   };
+
+  // Backward-compatible alias: existing callers (keyboard shortcut, command palette "New video")
+  // route to New Chat so starting work from the shortcut never creates an orphan project
+  // unless there isn't an active project yet.
+  const handleNewSession = handleNewChat;
 
   // Select Video Project
   const handleSelectSession = (id: string) => {

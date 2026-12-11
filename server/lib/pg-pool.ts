@@ -81,8 +81,25 @@ export function createPgTransactionDatabase(
   const idleTimeoutMillis = options.idleTimeoutMillis ?? Number(process.env.PG_IDLE_TIMEOUT_MS ?? 30000);
   const statementTimeoutMs = options.statementTimeoutMs ?? Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 30000);
 
+  // node-postgres honors a `sslmode` query param on the connection string
+  // over the `ssl` option, treating `require`/`prefer`/`verify-ca` as
+  // `verify-full`. That overrides our explicit relaxed `ssl` option and
+  // causes SELF_SIGNED_CERT_IN_CHAIN against Supabase's pooler. Strip
+  // `sslmode` whenever an explicit ssl option is supplied so the option
+  // object actually takes effect.
+  let effectiveConnectionString = connectionString;
+  if (options.ssl !== undefined) {
+    try {
+      const url = new URL(connectionString);
+      url.searchParams.delete('sslmode');
+      effectiveConnectionString = url.toString();
+    } catch {
+      // Not a parseable URL; leave as-is.
+    }
+  }
+
   const pool = new Pool({
-    connectionString,
+    connectionString: effectiveConnectionString,
     max,
     connectionTimeoutMillis,
     idleTimeoutMillis,

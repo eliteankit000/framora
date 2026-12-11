@@ -82,6 +82,25 @@ conversationsRouter.post('/projects/:projectId/conversations', requireVerifiedEm
   return res.status(201).json({ conversation: row });
 });
 
+// List most recent conversations across all of the user's projects
+// (must be registered before the '/conversations/:id' route below)
+conversationsRouter.get('/conversations/recent', (req, res) => {
+  const limitParam = Number(req.query.limit);
+  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(Math.trunc(limitParam), 1), 50) : 20;
+
+  const rows = db.prepare(`
+    SELECT c.id, c.project_id, c.title, c.updated_at, c.aspect_ratio,
+           COALESCE(p.title, p.name) as project_title
+    FROM conversations c
+    JOIN projects p ON p.id = c.project_id
+    WHERE c.user_id = ? AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+    ORDER BY c.updated_at DESC, c.id DESC
+    LIMIT ?
+  `).all(req.user!.id, limit);
+
+  return res.json({ conversations: rows });
+});
+
 // Get a single conversation
 conversationsRouter.get('/conversations/:id', (req, res) => {
   const conv = conversationOwned(req.params.id, req.user!.id);

@@ -61,9 +61,13 @@ const externalDbUrl =
     ? process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL
     : process.env.DATABASE_URL_API || process.env.DATABASE_URL);
 
+// Supabase's pooler presents a certificate chain that Node's default trust
+// store does not validate (surfaces as SELF_SIGNED_CERT_IN_CHAIN). The
+// connection is still encrypted; we only relax certificate verification,
+// matching the approach already used by the migration scripts.
 const pgTxPool: TransactionDatabase | null =
   externalDbUrl && !externalDbUrl.includes('placeholder')
-    ? createPgTransactionDatabase(externalDbUrl)
+    ? createPgTransactionDatabase(externalDbUrl, { ssl: { rejectUnauthorized: false } })
     : null;
 
 export function getPoolStats() {

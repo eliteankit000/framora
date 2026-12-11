@@ -7,6 +7,7 @@ import {
   ScrollText,
   Scissors,
   ScanSearch,
+  Clapperboard,
 } from 'lucide-react';
 import { RightPanelTab, FileDiffSummary } from '../types';
 import { DiffViewer } from './DiffViewer';
@@ -15,6 +16,7 @@ import { PreviewPane } from './PreviewPane';
 import { TerminalPane } from './TerminalPane';
 import { LivePreviewPane } from './LivePreviewPane';
 import { ReverseEngineeringPanel } from './ReverseEngineeringPanel';
+import { SceneInspectorPanel } from './SceneInspectorPanel';
 
 interface RightPanelProps {
   isOpen: boolean;
@@ -115,6 +117,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               icon: <ScanSearch size={13} strokeWidth={1.75} style={activeTab === 'reverse-engineering' ? { color: 'var(--cc-accent)' } : undefined} />,
             },
             {
+              id: 'scene-inspector',
+              label: 'Scenes',
+              icon: <Clapperboard size={13} strokeWidth={1.75} style={activeTab === 'scene-inspector' ? { color: 'var(--cc-accent)' } : undefined} />,
+            },
+            {
               id: 'diff',
               label: 'Changes',
               icon: <SplitSquareHorizontal size={13} strokeWidth={1.75} />,
@@ -182,6 +189,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             onSelectActiveStyle={onSelectReStyle}
             onToast={onToast}
           />
+        )}
+        {activeTab === 'scene-inspector' && (
+          <SceneInspectorPanel projectId={projectId} onToast={onToast} />
         )}
         {activeTab === 'diff' && (
           <DiffViewer initialDiff={activeDiff} onCreatePR={onCreatePR} />

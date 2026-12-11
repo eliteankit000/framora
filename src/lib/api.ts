@@ -154,6 +154,15 @@ export interface ConversationItem {
   updated_at: string;
 }
 
+export interface RecentConversationItem {
+  id: string;
+  project_id: string;
+  title: string;
+  updated_at: string;
+  aspect_ratio: AspectRatio;
+  project_title: string;
+}
+
 export interface StructuredParts {
   scenes?: Array<{
     shotNumber: number;
@@ -246,6 +255,8 @@ export const workspaceApi = {
   // Conversations
   listConversations: (projectId: string) =>
     api.get<{ conversations: ConversationItem[] }>(`/api/projects/${projectId}/conversations`),
+  listRecentConversations: (limit?: number) =>
+    api.get<{ conversations: RecentConversationItem[] }>(`/api/conversations/recent${limit ? `?limit=${limit}` : ''}`),
   getConversation: (conversationId: string) =>
     api.get<{ conversation: ConversationItem }>(`/api/conversations/${conversationId}`),
   createConversation: (projectId: string, data?: { title?: string; aspectRatio?: AspectRatio; selectedStyleId?: string | null }) =>

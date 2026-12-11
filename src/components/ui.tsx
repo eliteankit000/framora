@@ -850,12 +850,21 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 export function Stat({ label, value, hint, icon }: { label: string; value: React.ReactNode; hint?: string; icon?: React.ReactNode }) {
   return (
     <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-muted">{label}</span>
-        {icon && <span className="text-muted" aria-hidden="true">{icon}</span>}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="block text-[12.5px] text-muted">{label}</span>
+          <div className="mt-1.5 truncate text-[24px] font-semibold tracking-[-0.02em]">{value}</div>
+        </div>
+        {icon && (
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-bg text-muted"
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
+        )}
       </div>
-      <div className="mt-1.5 text-[24px] font-semibold tracking-[-0.02em]">{value}</div>
-      {hint && <div className="text-[12px] text-muted mt-0.5">{hint}</div>}
+      {hint && <div className="mt-2 text-[12px] text-muted">{hint}</div>}
     </Card>
   );
 }

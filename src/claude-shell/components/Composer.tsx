@@ -1712,10 +1712,10 @@ export const Composer: React.FC<ComposerProps> = ({
           {/* Toolbar Row */}
           <div
             data-testid="composer-bottom-toolbar"
-            className="flex flex-wrap items-center justify-between pt-2 px-1 text-[12.5px] gap-x-2 gap-y-1.5 overflow-visible"
+            className="flex flex-nowrap items-center justify-between pt-2 px-1 text-[12.5px] gap-x-2 gap-y-1.5 overflow-visible"
           >
             {/* Left Group (Three-Mode Selector [Create | Edit | Reverse Engineering], Attach / Media badge, Mode chip, Ratio selector, Editing mode toggle) */}
-            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0 overflow-visible">
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-x-auto overflow-y-visible scrollbar-none">
               {/* 0. Left-side Three-Mode Selector */}
               <ComposerModeSelector
                 mode={activeUiMode}
@@ -1812,7 +1812,7 @@ export const Composer: React.FC<ComposerProps> = ({
             </div>
 
             {/* Right Group: Animation style selector + Send button */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 ml-auto flex-nowrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 flex-nowrap">
               {/* Animation Style Selector Button */}
               <button
                 ref={styleButtonRef}

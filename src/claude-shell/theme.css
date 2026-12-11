@@ -471,6 +471,17 @@ html[data-theme="light"],
   transition: border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Hide scrollbar for the toolbar's left control group when it needs to
+   scroll horizontally instead of wrapping (keeps the right group anchored
+   in the same row at all composer widths). */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Strict collapse order based on composer container width */
 /* 1. First to collapse when tight: Direction Mode chip text -> icon-only */
 @container composer (max-width: 640px) {

@@ -3,7 +3,6 @@ import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-r
 import AppShell from './components/AppShell';
 import Landing from './pages/Landing';
 import { AuthSplitRoute, ForgotPassword, ResetPassword, VerifyEmail } from './pages/Auth';
-import Dashboard from './pages/Dashboard';
 import Projects from './pages/Projects';
 import ProjectWorkspace from './pages/ProjectWorkspace';
 import ScriptStudio from './pages/ScriptStudio';
@@ -113,7 +112,7 @@ export default function App() {
 
         {/* Backward-compatible paths redirect to the canonical studio routes. */}
         {/* legacy aliases */}
-        <Route path="dashboard" element={<LegacyRedirect to="/app/studios/dashboard" />} />
+        <Route path="dashboard" element={<LegacyRedirect to="/legacy-ui" />} />
         <Route path="projects" element={<LegacyRedirect to="/app/studios/projects" />} />
         <Route path="projects/:projectId" element={<LegacyProjectRedirect />} />
         <Route path="script" element={<LegacyRedirect to="/app/studios/script" />} />
@@ -128,7 +127,6 @@ export default function App() {
 
         <Route path="studios" element={<Outlet />}>
           <Route index element={<Navigate to="/app/studios/projects" replace />} />
-          <Route path="dashboard" element={<Dashboard />} />
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:projectId" element={<ProjectWorkspace />} />
           <Route path="script" element={<ScriptStudio />} />

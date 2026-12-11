@@ -24,7 +24,17 @@ if (!isMainThread && parentPort) {
     if (databaseUrl && !databaseUrl.includes('placeholder')) {
       try {
         const { Pool } = await import('pg');
-        const pool = new Pool({ connectionString: databaseUrl });
+        // Supabase's pooler cert chain isn't trusted by Node's default store
+        // (SELF_SIGNED_CERT_IN_CHAIN); the connection remains encrypted, we
+        // only relax certificate verification. `sslmode` in the URL takes
+        // priority over the `ssl` option in node-postgres, so strip it.
+        let effectiveDatabaseUrl = databaseUrl;
+        try {
+          const url = new URL(databaseUrl);
+          url.searchParams.delete('sslmode');
+          effectiveDatabaseUrl = url.toString();
+        } catch {}
+        const pool = new Pool({ connectionString: effectiveDatabaseUrl, ssl: { rejectUnauthorized: false } });
         await pool.query('SELECT 1');
         console.log('[pg-worker] Connected to external PostgreSQL database');
         let pinnedClient = null;

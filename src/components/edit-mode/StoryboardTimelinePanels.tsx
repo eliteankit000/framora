@@ -193,6 +193,7 @@ export function PreviewSelectionExportPanel({
   const [tlData, setTlData] = useState<any>(null);
   const [exportsData, setExportsData] = useState<any>(null);
   const [selectedClips, setSelectedClips] = useState<string[]>([]);
+  const [inspectedClipId, setInspectedClipId] = useState<string | null>(null);
   const [rangeStart, setRangeStart] = useState('');
   const [rangeEnd, setRangeEnd] = useState('');
   const [editInstruction, setEditInstruction] = useState('Make selected clips faster and tighter');
@@ -336,97 +337,162 @@ export function PreviewSelectionExportPanel({
   }
 
   if (mode === 'timeline') {
+    const inspectedClip = activeClips.find((c) => c.id === inspectedClipId) || activeClips[0] || null;
+
     return (
       <div className="space-y-4">
-        <Card className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[14px] font-semibold">Selection-Only Timeline & Conversational Revisions</h3>
-              <div className="text-[12px] text-muted">
-                Select clips or time ranges below, then tell FRAMORA what to change. Zero drag-and-drop manual timeline editing required.
-              </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14px] font-semibold">Scene Inspector & AI Assistant</h3>
+            <div className="text-[12px] text-muted">
+              Select scenes on the left, inspect details, then describe changes to the AI Assistant on the right. Zero drag-and-drop manual timeline editing required.
             </div>
-            {tlData?.timeline && (
-              <div className="flex gap-2">
-                <Button size="sm" onClick={async () => { await editStudioApi.undoTimeline(tlData.timeline.id); await loadAll(); }}>Undo</Button>
-                <Button size="sm" onClick={async () => { await editStudioApi.redoTimeline(tlData.timeline.id); await loadAll(); }}>Redo</Button>
-              </div>
-            )}
           </div>
+          {tlData?.timeline && (
+            <div className="flex gap-2">
+              <Button size="sm" onClick={async () => { await editStudioApi.undoTimeline(tlData.timeline.id); await loadAll(); }}>Undo</Button>
+              <Button size="sm" onClick={async () => { await editStudioApi.redoTimeline(tlData.timeline.id); await loadAll(); }}>Redo</Button>
+            </div>
+          )}
+        </div>
 
-          {activeRev ? (
-            <>
-              <div className="text-[11.5px] font-mono text-muted">
-                Revision v{activeRev.revision_number} · Duration: {(tlData.timeline.duration_ms / 1000).toFixed(2)}s · Source: {activeRev.edit_source}
-              </div>
-              <div className="space-y-1.5">
-                {activeClips.map((c) => {
-                  const selected = selectedClips.includes(c.id);
-                  return (
-                    <label
-                      key={c.id}
-                      className={`flex items-center justify-between rounded border p-2.5 text-[12px] cursor-pointer ${selected ? 'border-accent bg-accent/5' : 'border-line bg-bg'}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={(e) =>
-                            setSelectedClips((prev) => (e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)))
-                          }
-                        />
-                        <span className="font-medium">{c.label}</span>
-                        <span className="font-mono text-[11px] text-muted">
-                          [{(c.timelineStartMs / 1000).toFixed(2)}s–{(c.timelineEndMs / 1000).toFixed(2)}s] · speed {c.speedFactor}x
-                        </span>
-                      </div>
-                      <Badge tone="neutral">{c.trackId}</Badge>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Field label="Optional Range Start (s)">
-                  <Input value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} placeholder="e.g. 0" />
-                </Field>
-                <Field label="Optional Range End (s)">
-                  <Input value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} placeholder="e.g. 3.5" />
-                </Field>
-              </div>
-              <Field label="Conversational Modification Request">
-                <Textarea rows={2} value={editInstruction} onChange={(e) => setEditInstruction(e.target.value)} />
-              </Field>
-              <Button variant="primary" size="sm" loading={busy} onClick={handleProposeTimelineEdit}>
-                Propose Targeted Edit for Selected Clips
-              </Button>
-            </>
-          ) : (
+        {!activeRev ? (
+          <Card className="p-4">
             <Alert tone="info" title="No Timeline Revision Yet">
               Execute and verify your initial draft render first to inspect and select scenes on the timeline.
             </Alert>
-          )}
-
-          {activeProposals.length > 0 && (
-            <div className="space-y-2 border-t border-line pt-3">
-              <div className="text-[12.5px] font-semibold">Edit Proposals & Reversible Patches</div>
-              {activeProposals.map((p) => (
-                <div key={p.id} className="rounded border border-line bg-bg p-2.5 text-[12px] flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-medium">{p.instruction}</div>
-                    <div className="text-[11px] text-muted">
-                      Status: {p.status} · Dirty DAG Nodes: {parseJ<string[]>(p.estimated_affected_nodes_json, []).length}
-                    </div>
+          </Card>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+            {/* Left column: Scene list + Inspector detail */}
+            <div className="space-y-4">
+              <Card className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-[12.5px] font-semibold">Scenes</div>
+                  <div className="text-[11.5px] font-mono text-muted">
+                    v{activeRev.revision_number} · {(tlData.timeline.duration_ms / 1000).toFixed(2)}s · {activeRev.edit_source}
                   </div>
-                  {p.status === 'proposed' && (
-                    <Button size="sm" variant="primary" loading={busy} onClick={() => handleApplyProposal(p.id)}>
-                      Apply & Selectively Re-Render
-                    </Button>
-                  )}
                 </div>
-              ))}
+                <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+                  {activeClips.map((c) => {
+                    const selected = selectedClips.includes(c.id);
+                    const isInspected = inspectedClip?.id === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`flex items-center justify-between rounded border p-2.5 text-[12px] cursor-pointer ${isInspected ? 'border-accent bg-accent/10' : selected ? 'border-accent/60 bg-accent/5' : 'border-line bg-bg hover:bg-hover'}`}
+                        onClick={() => setInspectedClipId(c.id)}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setSelectedClips((prev) => (e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)))
+                            }
+                          />
+                          <span className="font-medium">{c.label}</span>
+                          <span className="font-mono text-[11px] text-muted">
+                            [{(c.timelineStartMs / 1000).toFixed(2)}s–{(c.timelineEndMs / 1000).toFixed(2)}s] · speed {c.speedFactor}x
+                          </span>
+                        </div>
+                        <Badge tone="neutral">{c.trackId}</Badge>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+
+              <Card className="p-4 space-y-2.5">
+                <div className="text-[12.5px] font-semibold">Scene Inspector</div>
+                {inspectedClip ? (
+                  <div className="grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="rounded border border-line p-2.5">
+                      <div className="text-[11px] text-muted">Clip</div>
+                      <div className="font-medium truncate">{inspectedClip.label}</div>
+                    </div>
+                    <div className="rounded border border-line p-2.5">
+                      <div className="text-[11px] text-muted">Track</div>
+                      <div className="font-medium">{inspectedClip.trackId}</div>
+                    </div>
+                    <div className="rounded border border-line p-2.5">
+                      <div className="text-[11px] text-muted">Timeline Range</div>
+                      <div className="font-mono font-medium">
+                        {(inspectedClip.timelineStartMs / 1000).toFixed(2)}s – {(inspectedClip.timelineEndMs / 1000).toFixed(2)}s
+                      </div>
+                    </div>
+                    <div className="rounded border border-line p-2.5">
+                      <div className="text-[11px] text-muted">Speed Factor</div>
+                      <div className="font-medium">{inspectedClip.speedFactor}x</div>
+                    </div>
+                    {inspectedClip.sourceStartMs !== undefined && (
+                      <div className="rounded border border-line p-2.5">
+                        <div className="text-[11px] text-muted">Source Range</div>
+                        <div className="font-mono font-medium">
+                          {(inspectedClip.sourceStartMs / 1000).toFixed(2)}s – {(inspectedClip.sourceEndMs / 1000).toFixed(2)}s
+                        </div>
+                      </div>
+                    )}
+                    {inspectedClip.id && (
+                      <div className="rounded border border-line p-2.5">
+                        <div className="text-[11px] text-muted">Clip ID</div>
+                        <div className="font-mono truncate text-[11px]">{inspectedClip.id}</div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-[12px] text-muted">Select a scene to inspect its details.</div>
+                )}
+                <div className="grid gap-2 sm:grid-cols-2 pt-1">
+                  <Field label="Optional Range Start (s)">
+                    <Input value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} placeholder="e.g. 0" />
+                  </Field>
+                  <Field label="Optional Range End (s)">
+                    <Input value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} placeholder="e.g. 3.5" />
+                  </Field>
+                </div>
+              </Card>
             </div>
-          )}
-        </Card>
+
+            {/* Right column: Persistent AI Assistant panel */}
+            <Card className="p-4 space-y-3 lg:sticky lg:top-4 lg:self-start">
+              <div className="text-[12.5px] font-semibold">AI Assistant</div>
+              <div className="text-[11.5px] text-muted">
+                {selectedClips.length > 0
+                  ? `${selectedClips.length} scene${selectedClips.length > 1 ? 's' : ''} selected`
+                  : 'No scenes selected — instruction will apply to the optional time range, if set.'}
+              </div>
+              <Field label="Conversational Modification Request">
+                <Textarea rows={3} value={editInstruction} onChange={(e) => setEditInstruction(e.target.value)} />
+              </Field>
+              <Button variant="primary" size="sm" loading={busy} onClick={handleProposeTimelineEdit} className="w-full">
+                Propose Targeted Edit
+              </Button>
+
+              {activeProposals.length > 0 && (
+                <div className="space-y-2 border-t border-line pt-3">
+                  <div className="text-[12.5px] font-semibold">Edit Proposals & Reversible Patches</div>
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                    {activeProposals.map((p) => (
+                      <div key={p.id} className="rounded border border-line bg-bg p-2.5 text-[12px] space-y-1.5">
+                        <div className="font-medium">{p.instruction}</div>
+                        <div className="text-[11px] text-muted">
+                          Status: {p.status} · Dirty DAG Nodes: {parseJ<string[]>(p.estimated_affected_nodes_json, []).length}
+                        </div>
+                        {p.status === 'proposed' && (
+                          <Button size="sm" variant="primary" loading={busy} onClick={() => handleApplyProposal(p.id)} className="w-full">
+                            Apply & Selectively Re-Render
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
       </div>
     );
   }

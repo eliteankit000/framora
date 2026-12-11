@@ -57,6 +57,8 @@ export interface Session {
   id: string;
   projectId?: string;
   conversationId?: string;
+  /** Display name of the parent project, used to group chats by project in the sidebar. */
+  projectTitle?: string;
   title: string;
   repo: string;
   branch: string;
@@ -175,7 +177,7 @@ export interface Message {
   feedback?: 'up' | 'down' | null;
 }
 
-export type RightPanelTab = 'live-preview' | 'reverse-engineering' | 'diff' | 'files' | 'preview' | 'terminal';
+export type RightPanelTab = 'live-preview' | 'reverse-engineering' | 'scene-inspector' | 'diff' | 'files' |  'preview' | 'terminal';
 
 export interface FileTreeNode {
   id: string;
